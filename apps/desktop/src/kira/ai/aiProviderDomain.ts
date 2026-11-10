@@ -335,9 +335,9 @@ export const addableProviderTypes = (Object.keys(aiProviderTemplates) as Exclude
 // behind the "More providers" disclosure so the default view stays a short, obvious list.
 export const primaryProviderTypeOrder: AiProviderType[] = ['apple_foundation', 'claude_code', 'codex', 'openai', 'anthropic']
 
-export function formatMetadataTime(value: string) {
+export function formatMetadataTime(value: string, lang?: 'en' | 'vi') {
   const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString()
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString(lang === 'vi' ? 'vi-VN' : lang === 'en' ? 'en-US' : undefined)
 }
 
 export type CodexLoginEvent =

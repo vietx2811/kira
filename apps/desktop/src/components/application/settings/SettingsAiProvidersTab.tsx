@@ -42,6 +42,8 @@ function usesApiKey(provider: AiProviderProfile) {
   return provider.authMode === 'api_key' || (provider.authMode === 'openai_compatible' && provider.type !== 'ollama' && provider.type !== 'lm_studio')
 }
 
+type TFn = (key: string, vars?: Record<string, string>) => string
+
 export function SettingsAiProvidersTab({
   providers,
   modelSettings,
@@ -55,6 +57,8 @@ export function SettingsAiProvidersTab({
   onProviderTest,
   onProviderModelsList,
   onProviderTaskToggle,
+  lang,
+  t,
 }: {
   providers: AiProviderProfile[]
   modelSettings: ModelSettings
@@ -68,6 +72,8 @@ export function SettingsAiProvidersTab({
   onProviderTest: (providerId: string) => void | Promise<void>
   onProviderModelsList: (providerId: string) => void | Promise<void>
   onProviderTaskToggle: (providerId: string, task: AiTaskKind) => void
+  lang: 'en' | 'vi'
+  t: TFn
 }) {
   const activeProvider = providers.find((provider) => provider.id === activeProviderId) ?? providers[0]
   const primaryProviders = primaryProviderTypeOrder
@@ -110,12 +116,12 @@ export function SettingsAiProvidersTab({
   function statusLine(provider: AiProviderProfile) {
     if (provider.status === 'connected') {
       const count = modelSettings.options.filter((option) => option.providerId === provider.id).length
-      return count === 1 ? 'Connected · 1 model' : `Connected · ${count} models`
+      return count === 1 ? t('settings.ai.connectedOneModel') : t('settings.ai.connectedModels', { count: String(count) })
     }
-    if (provider.type === 'codex') return 'Not signed in'
-    if (provider.type === 'claude_code') return 'Uses the Claude Code CLI on this Mac'
-    if (provider.type === 'ollama' || provider.type === 'lm_studio') return 'Runs on this Mac'
-    return provider.secretRef ? 'Key saved, not checked yet' : 'No API key yet'
+    if (provider.type === 'codex') return t('settings.ai.notSignedIn')
+    if (provider.type === 'claude_code') return t('settings.ai.usesClaudeCodeCli')
+    if (provider.type === 'ollama' || provider.type === 'lm_studio') return t('settings.ai.runsOnThisMac')
+    return provider.secretRef ? t('settings.ai.keySavedNotChecked') : t('settings.ai.noApiKeyYet')
   }
 
   function renderConnectionRow(provider: AiProviderProfile) {
@@ -126,32 +132,32 @@ export function SettingsAiProvidersTab({
     let action: React.ReactNode
     if (provider.type === 'codex') {
       action = connected ? (
-        <Button color="secondary" size="sm" onPress={() => void codexLogout().then(() => connect(provider.id))}>Sign out</Button>
+        <Button color="secondary" size="sm" onPress={() => void codexLogout().then(() => connect(provider.id))}>{t('settings.ai.signOut')}</Button>
       ) : (
         // Check as well as Sign in: a session made outside KIRA (codex login in
         // a terminal) is only noticed by checking, and Sign in alone would
         // start a second browser flow for an account that is already in.
         <span className="flex items-center gap-2">
           <Button color="secondary" size="sm" isDisabled={busy} onPress={() => void connect(provider.id)}>
-            Check
+            {t('settings.ai.check')}
           </Button>
           <Button color="primary" size="sm" isLoading={busy} isDisabled={busy} onPress={() => { onActiveProviderChange(provider.id); void startCodexLogin('chatgpt').then(() => connect(provider.id)) }}>
-            Sign in with ChatGPT
+            {t('settings.ai.signInWithChatGpt')}
           </Button>
         </span>
       )
     } else if (usesApiKey(provider)) {
       action = connected ? (
-        <Button color="secondary" size="sm" onPress={() => onProviderSecretDelete(provider.id)}>Remove key</Button>
+        <Button color="secondary" size="sm" onPress={() => onProviderSecretDelete(provider.id)}>{t('settings.ai.removeKey')}</Button>
       ) : (
         <Button color="secondary" size="sm" onPress={() => setKeyFormProviderId((current) => (current === provider.id ? null : provider.id))}>
-          {keyFormProviderId === provider.id ? 'Cancel' : 'Connect'}
+          {keyFormProviderId === provider.id ? t('common.cancel') : t('settings.ai.connect')}
         </Button>
       )
     } else {
       action = (
         <Button color="secondary" size="sm" isLoading={busy} isDisabled={busy} onPress={() => void connect(provider.id)}>
-          {connected ? 'Check again' : 'Check'}
+          {connected ? t('settings.ai.checkAgain') : t('settings.ai.check')}
         </Button>
       )
     }
@@ -176,24 +182,24 @@ export function SettingsAiProvidersTab({
           >
             <div className="flex items-end gap-2">
               <Input
-                aria-label={`${provider.name} API key`}
+                aria-label={t('settings.ai.apiKeyAria', { name: provider.name })}
                 size="sm"
                 type="password"
                 autoFocus
                 className="flex-1"
                 value={secretDrafts[provider.id] ?? ''}
-                placeholder="Paste your API key"
+                placeholder={t('settings.ai.pasteApiKey')}
                 onChange={(value) => setSecretDrafts((current) => ({ ...current, [provider.id]: value }))}
               />
               {/* onPress, not type="submit": the kit Button does not submit a
                   form in the macOS app's WKWebView. Enter in the field still
                   submits through the form. */}
               <Button color="primary" size="sm" isLoading={busy} isDisabled={busy || !(secretDrafts[provider.id] ?? '').trim()} onPress={() => void connect(provider.id, secretDrafts[provider.id] ?? '')}>
-                Connect
+                {t('settings.ai.connect')}
               </Button>
             </div>
             <span className="text-xs text-tertiary">
-              Stored in the macOS Keychain. Connecting checks the key and loads its models.
+              {t('settings.ai.keychainHint')}
               {keyHelp && (
                 <>
                   {' '}
@@ -203,7 +209,7 @@ export function SettingsAiProvidersTab({
             </span>
           </form>
         )}
-        {provider.type === 'claude_code' && !connected && <div className="pl-5"><ClaudeCodeStatus provider={provider} /></div>}
+        {provider.type === 'claude_code' && !connected && <div className="pl-5"><ClaudeCodeStatus provider={provider} t={t} /></div>}
         {provider.type === 'codex' && codexLoginEvent?.type === 'error' && <p className="pl-5 text-sm text-error-primary">{codexLoginEvent.message}</p>}
         {result && !result.connected && !busy && <p className="pl-5 text-sm text-error-primary">{result.message}</p>}
       </li>
@@ -309,35 +315,35 @@ export function SettingsAiProvidersTab({
     <section className="flex flex-col gap-6" id="settings-providers">
       <div className="flex items-center justify-between gap-4">
         <div className="flex flex-col gap-0.5">
-          <h3 className="text-sm font-semibold text-primary">Default model</h3>
-          <p className="text-sm text-tertiary">Kira and every AI feature use this model unless you pick another one where you are.</p>
+          <h3 className="text-sm font-semibold text-primary">{t('settings.ai.defaultModel')}</h3>
+          <p className="text-sm text-tertiary">{t('settings.ai.defaultModelHint')}</p>
         </div>
         <ModelPicker
           options={modelSettings.options}
           value={modelSettings.value}
           onChange={modelSettings.onChange}
           onConnect={() => setKeyFormProviderId(providers.find((provider) => usesApiKey(provider) && provider.status !== 'connected')?.id ?? null)}
-          labels={{ pick: 'Choose a model', notConnected: 'Connect a service below', connectMore: 'Connect another service…' }}
+          labels={{ pick: t('ai.model.pick'), notConnected: t('settings.ai.connectServiceBelow'), connectMore: t('ai.model.connectMore') }}
         />
       </div>
 
       <div className="flex flex-col gap-2">
-        <h3 className="text-sm font-semibold text-primary">AI services</h3>
-        <ul className="flex flex-col divide-y divide-secondary rounded-lg border border-secondary" aria-label="AI services">
+        <h3 className="text-sm font-semibold text-primary">{t('settings.ai.aiServices')}</h3>
+        <ul className="flex flex-col divide-y divide-secondary rounded-lg border border-secondary" aria-label={t('settings.ai.aiServices')}>
           {providers.filter((provider) => provider.type !== 'apple_foundation').map(renderConnectionRow)}
         </ul>
       </div>
 
       <details className="border-t border-secondary pt-3">
-        <summary className="cursor-pointer text-sm font-semibold text-primary">Advanced</summary>
-        <p className="mt-1 text-sm text-tertiary">Base URL, auth mode, custom services and which service handles image tagging.</p>
+        <summary className="cursor-pointer text-sm font-semibold text-primary">{t('settings.tab.advanced')}</summary>
+        <p className="mt-1 text-sm text-tertiary">{t('settings.ai.advancedHint')}</p>
       <div className="mt-4 grid grid-cols-[220px_minmax(0,1fr)] gap-5">
-        <aside className="flex flex-col gap-3" aria-label="Provider registry">
+        <aside className="flex flex-col gap-3" aria-label={t('settings.ai.providerRegistryAria')}>
           <div className="flex flex-col gap-0.5">{primaryProviders.map(renderProviderRow)}</div>
 
           <details className="border-y border-secondary py-2">
             <summary className="flex cursor-pointer items-center justify-between gap-2 px-1 py-1">
-              <h3 className="text-sm font-semibold text-primary">More providers</h3>
+              <h3 className="text-sm font-semibold text-primary">{t('settings.ai.moreProviders')}</h3>
               <Badge color="gray" size="sm">
                 {moreProviders.length}
               </Badge>
@@ -345,7 +351,7 @@ export function SettingsAiProvidersTab({
             <div className="mt-1 flex flex-col gap-0.5">{moreProviders.map(renderProviderRow)}</div>
             <div className="mt-2 flex items-center gap-2 border-t border-secondary pt-2">
               <StringSelect
-                aria-label="Provider type"
+                aria-label={t('settings.ai.providerType')}
                 value={providerTypeDraft}
                 onChange={(value) => setProviderTypeDraft(value as Exclude<AiProviderType, 'apple_foundation'>)}
                 options={addableProviderTypes.map((type) => ({ value: type, label: aiProviderTypeLabels[type] }))}
@@ -353,7 +359,7 @@ export function SettingsAiProvidersTab({
                 className="flex-1"
               />
               <Button color="secondary" size="sm" onPress={() => onProviderAdd(providerTypeDraft)}>
-                Add
+                {t('settings.ai.add')}
               </Button>
             </div>
           </details>
@@ -447,7 +453,7 @@ export function SettingsAiProvidersTab({
                 {activeProvider.status === 'connected' ? (
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="size-2 shrink-0 rounded-full bg-fg-success-primary" aria-hidden="true" />
-                    <span className="text-sm text-secondary">{activeProvider.lastMessage ?? 'Signed in to Codex'}</span>
+                    <span className="text-sm text-secondary">{activeProvider.lastMessage ?? t('settings.ai.signedInToCodex')}</span>
                     <Button
                       color="tertiary"
                       size="sm"
@@ -455,17 +461,17 @@ export function SettingsAiProvidersTab({
                         void codexLogout().then(() => refreshCodexStatus())
                       }}
                     >
-                      Sign out
+                      {t('settings.ai.signOut')}
                     </Button>
                   </div>
                 ) : (
                   <div className="flex flex-col gap-2">
                     <Button color="primary" size="md" isDisabled={codexLoginBusy} isLoading={codexLoginBusy} onPress={() => startCodexLogin('chatgpt')}>
-                      Sign in with ChatGPT
+                      {t('settings.ai.signInWithChatGpt')}
                     </Button>
                     <div className="flex items-center gap-2">
                       <Button color="secondary" size="sm" isDisabled={codexLoginBusy} onPress={() => startCodexLogin('device')}>
-                        Use a sign-in code
+                        {t('settings.ai.useSignInCode')}
                       </Button>
                       {codexLoginBusy && (
                         <Button
@@ -547,7 +553,7 @@ export function SettingsAiProvidersTab({
                 {codexLoginEvent?.type === 'error' && <p className="text-sm text-error-primary">{codexLoginEvent.message}</p>}
               </div>
             ) : activeProvider.type === 'claude_code' ? (
-              <ClaudeCodeStatus provider={activeProvider} />
+              <ClaudeCodeStatus provider={activeProvider} t={t} />
             ) : activeProvider.authMode !== 'local' ? (
               <div className="flex flex-col gap-1.5">
                 <Input
@@ -609,12 +615,12 @@ export function SettingsAiProvidersTab({
               </Button>
               {activeProvider.authMode !== 'local' && (
                 <Button color="link-destructive" size="sm" className="ml-auto" onPress={() => setPendingDeleteProviderId(activeProvider.id)}>
-                  Delete profile
+                  {t('settings.deleteProvider.confirm')}
                 </Button>
               )}
             </div>
 
-            <div className="flex flex-col gap-3 border-t border-secondary pt-3" aria-label="Default tasks for active provider">
+            <div className="flex flex-col gap-3 border-t border-secondary pt-3" aria-label={t('settings.ai.defaultTasksAria')}>
               {aiTaskGroups.map((group) => (
                 <div className="flex flex-col gap-1.5" key={group.label}>
                   <span className="text-xs font-semibold text-tertiary uppercase">{group.label}</span>
@@ -633,9 +639,9 @@ export function SettingsAiProvidersTab({
               ))}
             </div>
 
-            <div className="flex flex-wrap items-center gap-3 border-t border-secondary pt-3 text-xs text-tertiary" aria-label="Provider runtime status">
-              <span>{activeProvider.authMode === 'local' ? 'Local runtime' : activeProvider.secretRef ? 'Keychain secret' : 'No secret'}</span>
-              <span>{activeProvider.lastTestedAt ? `Tested ${formatMetadataTime(activeProvider.lastTestedAt)}` : 'Untested'}</span>
+            <div className="flex flex-wrap items-center gap-3 border-t border-secondary pt-3 text-xs text-tertiary" aria-label={t('settings.ai.runtimeStatusAria')}>
+              <span>{activeProvider.authMode === 'local' ? t('settings.ai.localRuntime') : activeProvider.secretRef ? t('settings.ai.keychainSecret') : t('settings.ai.noSecret')}</span>
+              <span>{activeProvider.lastTestedAt ? t('settings.ai.tested', { time: formatMetadataTime(activeProvider.lastTestedAt, lang) }) : t('settings.ai.untested')}</span>
               {activeProvider.lastMessage && <span>{activeProvider.lastMessage}</span>}
             </div>
           </article>
@@ -643,7 +649,7 @@ export function SettingsAiProvidersTab({
       </div>
       </details>
 
-      <DeleteProviderDialog provider={pendingDeleteProvider} onCancel={() => setPendingDeleteProviderId(null)} onConfirm={(id) => {
+      <DeleteProviderDialog provider={pendingDeleteProvider} t={t} onCancel={() => setPendingDeleteProviderId(null)} onConfirm={(id) => {
         onProviderDelete(id)
         setPendingDeleteProviderId(null)
       }} />

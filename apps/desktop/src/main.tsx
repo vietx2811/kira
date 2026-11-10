@@ -63,6 +63,7 @@ import { newIdeaDefaults, resolveIdeaFaceDisplay } from './kira/newIdea'
 import { visibleCanvasAreaCenterPercent } from './kira/visibleCanvasCenter'
 import { findOpenSlotNearAnchor, type PlacedPoint } from './kira/placeNode'
 import { withTimeout } from './kira/invokeTimeout'
+import { aiTagSuggestionsCode, parseAiTagStatus } from './kira/aiTagStatus'
 import { MermaidPreview } from './components/application/mermaid/MermaidPreview'
 import { layerFlowchart, parseMermaidFlowchart } from './kira/mermaid/parseMermaid'
 import { buildBoardDraftPrompt, layoutBoardDraft, parseBoardDraft, type BoardDraft } from './kira/ai/boardDraft'
@@ -829,7 +830,7 @@ const UI_STRINGS: Record<string, { en: string; vi: string }> = {
   'idea.status.short.forming': { en: 'Forming', vi: 'Đang hình thành' },
   'idea.status.short.thin': { en: 'Thin', vi: 'Còn mỏng' },
   'lang.label': { en: 'Language', vi: 'Ngôn ngữ' },
-  'lang.hint': { en: 'Translates navigation, library, and Kira chat. Settings, outline, and slides stay in English for now.', vi: 'Dịch điều hướng, thư viện, và trò chuyện với Kira. Cài đặt, dàn ý, và trình chiếu vẫn dùng tiếng Anh.' },
+  'lang.hint': { en: 'Translates the whole interface. Exported files (Markdown, HTML, PPTX) and the AI provider setup details stay in English.', vi: 'Dịch toàn bộ giao diện. File xuất ra (Markdown, HTML, PPTX) và chi tiết thiết lập provider AI vẫn dùng tiếng Anh.' },
   'inspector.title': { en: 'Inspector', vi: 'Chi tiết' },
   'inspector.name': { en: 'Name', vi: 'Tên' },
   'inspector.description': { en: 'Description', vi: 'Mô tả' },
@@ -1118,6 +1119,543 @@ const UI_STRINGS: Record<string, { en: string; vi: string }> = {
   'library.batch.apply': { en: 'Apply', vi: 'Áp dụng' },
   'library.batch.clear': { en: 'Clear', vi: 'Bỏ chọn' },
   'outline.diagnostics.more': { en: '{count} more issues', vi: 'Còn {count} vấn đề' },
+  'aiTagStatus.ocr.unavailable': { en: 'OCR unavailable for this reference', vi: 'Không đọc chữ được cho ảnh này' },
+  'aiTagStatus.ocr.reading': { en: 'Reading text', vi: 'Đang đọc chữ' },
+  'aiTagStatus.ocr.noText': { en: 'No text found', vi: 'Không thấy chữ nào' },
+  'aiTagStatus.ocr.failed': { en: 'OCR failed', vi: 'Đọc chữ thất bại' },
+  'aiTagStatus.tags.refining': { en: 'Refining tags', vi: 'Đang tinh chỉnh thẻ' },
+  'aiTagStatus.tags.localUnavailable': { en: 'Local model unavailable', vi: 'Model tại máy không khả dụng' },
+  'aiTagStatus.tags.noNew': { en: 'No new suggestions', vi: 'Không có gợi ý mới' },
+  'aiTagStatus.tags.failed': { en: 'Refine failed', vi: 'Tinh chỉnh thất bại' },
+  'aiTagStatus.suggestion': { en: '{count} suggestion', vi: '{count} gợi ý' },
+  'aiTagStatus.suggestions': { en: '{count} suggestions', vi: '{count} gợi ý' },
+  'editor.bold': { en: 'Bold', vi: 'In đậm' },
+  'editor.italic': { en: 'Italic', vi: 'In nghiêng' },
+  'editor.heading': { en: 'Heading', vi: 'Tiêu đề' },
+  'editor.link': { en: 'Link', vi: 'Liên kết' },
+  'editor.addBlock': { en: 'Add block', vi: 'Thêm khối' },
+  'editor.askKira.explain': { en: 'Explain', vi: 'Giải thích' },
+  'editor.askKira.shorten': { en: 'Make it shorter', vi: 'Viết gọn hơn' },
+  'editor.askKira.split': { en: 'Split into child nodes', vi: 'Tách thành node con' },
+  'editor.askKira.ask': { en: 'Ask Kira...', vi: 'Hỏi Kira...' },
+  'node.notePlaceholder': { en: 'Note...', vi: 'Ghi chú...' },
+  'node.captionPlaceholder': { en: 'Caption...', vi: 'Chú thích...' },
+  'canvas.multiSelect.askKira': { en: 'Ask Kira about the selection', vi: 'Hỏi Kira về lựa chọn này' },
+  'canvas.multiSelect.link': { en: 'Link the 2 selected nodes', vi: 'Liên kết 2 node đã chọn' },
+  'canvas.multiSelect.linkShort': { en: 'Link 2 nodes', vi: 'Liên kết 2 node' },
+  'canvas.multiSelect.group': { en: 'Group the selection into a frame', vi: 'Nhóm lựa chọn vào một khung' },
+  'canvas.multiSelect.groupShort': { en: 'Group into frame', vi: 'Nhóm vào Frame' },
+  'canvas.multiSelect.delete': { en: 'Delete selected nodes', vi: 'Xoá node đã chọn' },
+  'common.delete': { en: 'Delete', vi: 'Xoá' },
+  'node.resize': { en: 'Resize node', vi: 'Đổi cỡ node' },
+  'node.detailsDescription': { en: 'Notes, source, tags, history', vi: 'Ghi chú, nguồn, thẻ, lịch sử' },
+  'app.openFiles': { en: 'Open files', vi: 'File đang mở' },
+  'app.newFile': { en: 'New file', vi: 'File mới' },
+  'app.openingKira': { en: 'Opening KIRA', vi: 'Đang mở KIRA' },
+  'app.colorMode': { en: 'Color mode', vi: 'Chế độ màu' },
+  'app.colorMode.dark': { en: 'Dark', vi: 'Tối' },
+  'app.colorMode.light': { en: 'Light', vi: 'Sáng' },
+  'app.accentColors': { en: 'Accent colors', vi: 'Màu nhấn' },
+  'app.customAccentColor': { en: 'Custom accent color', vi: 'Tự chọn màu nhấn' },
+  'kira.openAiSettingsAria': { en: 'Open AI settings', vi: 'Mở cài đặt AI' },
+  'kira.attachFile': { en: 'Attach file', vi: 'Đính kèm file' },
+  'kira.promptSuggestions': { en: 'Prompt suggestions', vi: 'Gợi ý câu hỏi' },
+  'kira.sendPromptEnter': { en: 'Send prompt (Enter)', vi: 'Gửi (Enter)' },
+  'kira.closeEsc': { en: 'Close (Esc)', vi: 'Đóng (Esc)' },
+  'kira.closeKira': { en: 'Close Kira', vi: 'Đóng Kira' },
+  'canvas.viewTools': { en: 'Canvas view tools', vi: 'Tuỳ chọn hiển thị canvas' },
+  'canvas.tools': { en: 'Canvas tools', vi: 'Công cụ canvas' },
+  'canvas.selectTools': { en: 'Select tools', vi: 'Công cụ chọn' },
+  'canvas.createNodes': { en: 'Create nodes', vi: 'Tạo node' },
+  'canvas.importTools': { en: 'Import tools', vi: 'Công cụ nhập' },
+  'canvas.zoom': { en: 'Canvas zoom', vi: 'Thu phóng canvas' },
+  'canvas.zoomOut': { en: 'Zoom out', vi: 'Thu nhỏ' },
+  'canvas.zoomIn': { en: 'Zoom in', vi: 'Phóng to' },
+  'canvas.fitBoard': { en: 'Fit board in view', vi: 'Vừa khung nhìn' },
+  'canvas.frame.titleAria': { en: 'Frame title', vi: 'Tên khung' },
+  'canvas.frame.descriptionAria': { en: 'Frame description', vi: 'Mô tả khung' },
+  'canvas.frame.descriptionPlaceholder': { en: 'Describe this frame', vi: 'Mô tả khung này' },
+  'canvas.frame.descriptionFallback': { en: 'Group related references', vi: 'Nhóm tư liệu liên quan' },
+  'canvas.frame.resize': { en: 'Resize frame', vi: 'Đổi cỡ khung' },
+  'canvas.frame.delete': { en: 'Delete frame', vi: 'Xoá khung' },
+  'link.swapDirection': { en: 'Swap direction', vi: 'Đổi chiều' },
+  'link.relationType': { en: 'Relation type', vi: 'Loại quan hệ' },
+  'link.labelAria': { en: 'Link label', vi: 'Nhãn liên kết' },
+  'link.labelPlaceholder': { en: 'Label on the edge', vi: 'Nhãn trên đường nối' },
+  'link.noteAria': { en: 'Link note', vi: 'Ghi chú liên kết' },
+  'link.confidence': { en: 'Confidence {percent}%', vi: 'Độ tin cậy {percent}%' },
+  'link.confidenceAria': { en: 'Link confidence', vi: 'Độ tin cậy liên kết' },
+  'canvas.arcMenu.label': { en: 'Node quick actions', vi: 'Thao tác nhanh' },
+  'canvas.arcMenu.idea': { en: 'Create linked idea', vi: 'Tạo ý tưởng liên kết' },
+  'canvas.arcMenu.image': { en: 'Create linked image placeholder', vi: 'Tạo ô chờ ảnh liên kết' },
+  'canvas.arcMenu.imageShort': { en: 'Image', vi: 'Hình ảnh' },
+  'canvas.arcMenu.palette': { en: 'Create linked palette', vi: 'Tạo bảng màu liên kết' },
+  'canvas.arcMenu.diagram': { en: 'Create linked diagram', vi: 'Tạo sơ đồ liên kết' },
+  'canvas.arcMenu.diagramShort': { en: 'Diagram', vi: 'Sơ đồ' },
+  'canvas.selectedNodeActions': { en: 'Selected node actions', vi: 'Thao tác với node đã chọn' },
+  'canvas.contextMenu.selectedCount': { en: '{count} selected', vi: 'Đã chọn {count}' },
+  'canvas.contextMenu.crop': { en: 'Crop', vi: 'Cắt ảnh' },
+  'canvas.contextMenu.link': { en: 'Link', vi: 'Liên kết' },
+  'canvas.contextMenu.linkSelected': { en: 'Link selected', vi: 'Liên kết đã chọn' },
+  'canvas.contextMenu.deleteSelected': { en: 'Delete selected', vi: 'Xoá đã chọn' },
+  'canvas.contextMenu.newIdea': { en: 'New idea', vi: 'Ý tưởng mới' },
+  'canvas.contextMenu.stickyNote': { en: 'Sticky note', vi: 'Ghi chú dán' },
+  'canvas.contextMenu.rename': { en: 'Rename', vi: 'Đổi tên' },
+  'canvas.contextMenu.linkHeading': { en: 'Link', vi: 'Liên kết' },
+  'canvas.contextMenu.editLink': { en: 'Edit link', vi: 'Sửa liên kết' },
+  'canvas.contextMenu.removeLink': { en: 'Remove link', vi: 'Xoá liên kết' },
+  'canvas.tools.cap': { en: 'Cap', vi: 'Giới hạn' },
+  'canvas.tools.scope': { en: 'Scope', vi: 'Phạm vi' },
+  'canvas.tools.support': { en: 'Support', vi: 'Độ chắc chắn' },
+  'canvas.tools.relations': { en: 'Relations', vi: 'Quan hệ' },
+  'canvas.tools.relationFilter': { en: 'Relation filter', vi: 'Lọc theo quan hệ' },
+  'canvas.tools.linkRelation': { en: 'Link relation', vi: 'Quan hệ liên kết' },
+  'canvas.tools.organize': { en: 'Organize', vi: 'Sắp xếp' },
+  'canvas.tools.organizeMode': { en: 'Canvas organize mode', vi: 'Kiểu sắp xếp canvas' },
+  'canvas.tools.apply': { en: 'Apply', vi: 'Áp dụng' },
+  'canvas.shortcuts.heading': { en: 'Shortcuts', vi: 'Phím tắt' },
+  'canvas.shortcuts.createLink': { en: 'Create link', vi: 'Tạo liên kết' },
+  'canvas.shortcuts.toggleSuggested': { en: 'Toggle suggested links', vi: 'Bật/tắt gợi ý liên kết' },
+  'canvas.shortcuts.applyArrange': { en: 'Apply arrange', vi: 'Áp dụng sắp xếp' },
+  'canvas.shortcuts.duplicateNode': { en: 'Duplicate node', vi: 'Nhân bản node' },
+  'canvas.shortcuts.zoom': { en: 'Zoom', vi: 'Thu phóng' },
+  'canvas.scope.all': { en: 'All', vi: 'Tất cả' },
+  'canvas.scope.linked': { en: 'Linked', vi: 'Có liên kết' },
+  'canvas.scope.selection': { en: 'Focus', vi: 'Đang chọn' },
+  'canvas.discoveryFilter.all': { en: 'All', vi: 'Tất cả' },
+  'canvas.discoveryFilter.candidates': { en: 'Candidates', vi: 'Ứng viên' },
+  'canvas.discoveryFilter.open': { en: 'Open', vi: 'Chưa xử lý' },
+  'canvas.organizeMode.manual': { en: 'Manual', vi: 'Tự sắp' },
+  'canvas.organizeMode.mindmap': { en: 'Mindmap (auto)', vi: 'Mindmap (tự động)' },
+  'canvas.organizeMode.cluster': { en: 'Cluster by Idea', vi: 'Gom theo ý tưởng' },
+  'canvas.organizeMode.flow': { en: 'Evidence Flow', vi: 'Dòng tư liệu' },
+  'canvas.organizeMode.timeline': { en: 'Timeline', vi: 'Dòng thời gian' },
+  'canvas.organizeMode.palette': { en: 'Palette', vi: 'Bảng màu' },
+  'canvas.organizeMode.importance': { en: 'Importance Focus', vi: 'Theo độ quan trọng' },
+  'canvas.organizeMode.grid': { en: 'Grid Cleanup', vi: 'Xếp lưới' },
+  'link.selectRelation': { en: 'Select {relation} relation', vi: 'Chọn quan hệ {relation}' },
+  'graph3d.linksCount': { en: '{shown}/{total} links', vi: '{shown}/{total} liên kết' },
+  'graph3d.focusSelected': { en: 'Focus selected in 3D', vi: 'Nhìn vào mục đã chọn' },
+  'graph3d.resetCamera': { en: 'Reset 3D camera', vi: 'Đặt lại góc nhìn' },
+  'graph3d.scope': { en: '3D graph scope', vi: 'Phạm vi sơ đồ 3D' },
+  'graph3d.relationLegend': { en: '3D relation legend', vi: 'Chú giải quan hệ 3D' },
+  'graph3d.selectedFile': { en: 'File', vi: 'File' },
+  'slides.layout.auto': { en: 'Auto', vi: 'Tự động' },
+  'slides.layout.focus': { en: 'Focus', vi: 'Nổi bật' },
+  'slides.layout.grid': { en: 'Grid', vi: 'Lưới' },
+  'slides.layout.stack': { en: 'Stack', vi: 'Xếp chồng' },
+  'slides.layout.moodboard': { en: 'Moodboard', vi: 'Moodboard' },
+  'slides.layout.minimal': { en: 'Minimal', vi: 'Tối giản' },
+  'slides.layout.editorial': { en: 'Editorial', vi: 'Biên tập' },
+  'slides.layout.moodboardGrid': { en: 'Moodboard Grid', vi: 'Lưới Moodboard' },
+  'slides.layout.timeline': { en: 'Timeline', vi: 'Dòng thời gian' },
+  'slides.layoutMode.auto': { en: 'Auto layout', vi: 'Bố cục tự động' },
+  'slides.customize': { en: 'Customize slides', vi: 'Tuỳ chỉnh slide' },
+  'slides.customizeDeck': { en: 'Customize deck', vi: 'Tuỳ chỉnh bộ slide' },
+  'slides.shownCount': { en: '{visible}/{total} shown', vi: 'Hiện {visible}/{total}' },
+  'slides.resetOrder': { en: 'Reset order', vi: 'Đặt lại thứ tự' },
+  'slides.layoutFor': { en: 'Layout for {title}', vi: 'Bố cục cho {title}' },
+  'slides.moveEarlier': { en: 'Move earlier', vi: 'Dời lên trước' },
+  'slides.moveLater': { en: 'Move later', vi: 'Dời xuống sau' },
+  'slides.showSlide': { en: 'Show slide', vi: 'Hiện slide' },
+  'slides.hideSlide': { en: 'Hide slide', vi: 'Ẩn slide' },
+  'slides.empty.title': { en: 'No slides', vi: 'Chưa có slide' },
+  'slides.empty.body': { en: 'Create an idea to generate a slide layout.', vi: 'Tạo một ý tưởng để dựng slide.' },
+  'slides.controls': { en: 'Slideshow controls', vi: 'Điều khiển trình chiếu' },
+  'slides.previous': { en: 'Previous slide', vi: 'Slide trước' },
+  'slides.pause': { en: 'Pause slideshow', vi: 'Tạm dừng' },
+  'slides.play': { en: 'Play slideshow', vi: 'Phát' },
+  'slides.next': { en: 'Next slide', vi: 'Slide sau' },
+  'slides.exitPresenter': { en: 'Exit presenter mode', vi: 'Thoát chế độ trình chiếu' },
+  'slides.enterPresenter': { en: 'Enter presenter mode', vi: 'Vào chế độ trình chiếu' },
+  'slides.deckTemplate': { en: 'Deck template', vi: 'Mẫu bộ slide' },
+  'slides.deckTemplate.auto': { en: 'Auto template', vi: 'Mẫu tự động' },
+  'slides.layoutModeAria': { en: 'Slide layout mode', vi: 'Kiểu bố cục slide' },
+  'slides.export': { en: 'Export slides', vi: 'Xuất slide' },
+  'slides.needsHeroReference': { en: 'Needs hero reference', vi: 'Cần ảnh chủ đạo' },
+  'slides.nodesCount': { en: '{count} nodes', vi: '{count} node' },
+  'slides.needsReferences': { en: 'Needs references', vi: 'Cần ảnh tham khảo' },
+  'outline.filter.all': { en: 'All', vi: 'Tất cả' },
+  'outline.filter.strong': { en: 'Strong', vi: 'Mạnh' },
+  'outline.filter.weak': { en: 'Needs work', vi: 'Cần sửa' },
+  'outline.summary': { en: '{saved} · {sections} sections · {strong} strong · {weak} needs work', vi: '{saved} · {sections} mục · {strong} mạnh · {weak} cần sửa' },
+  'outline.unsavedDraft': { en: 'Unsaved draft', vi: 'Bản nháp chưa lưu' },
+  'outline.filterAria': { en: 'Outline filter', vi: 'Lọc dàn ý' },
+  'outline.rebuilding': { en: 'Rebuilding…', vi: 'Đang dựng lại…' },
+  'outline.rebuild': { en: 'Rebuild', vi: 'Dựng lại' },
+  'outline.export': { en: 'Export', vi: 'Xuất' },
+  'outline.exportAria': { en: 'Export outline', vi: 'Xuất dàn ý' },
+  'outline.noMatchingSections': { en: 'No matching sections', vi: 'Không có mục phù hợp' },
+  'outline.showAll': { en: 'Show all', vi: 'Hiện tất cả' },
+  'outline.refsCount': { en: '{count} refs', vi: '{count} ảnh' },
+  'outline.diagnostics.aria': { en: 'Project diagnostics', vi: 'Chẩn đoán project' },
+  'outline.diagnostics.readyForReview': { en: 'Ready for review', vi: 'Sẵn sàng duyệt' },
+  'outline.diagnostics.issue': { en: '{count} issue', vi: '{count} vấn đề' },
+  'outline.diagnostics.issues': { en: '{count} issues', vi: '{count} vấn đề' },
+  'outline.diagnostics.missing': { en: '{count} missing', vi: '{count} thiếu' },
+  'outline.diagnostics.weak': { en: '{count} weak', vi: '{count} yếu' },
+  'common.cancel': { en: 'Cancel', vi: 'Huỷ' },
+  'node.linkHandleAria': { en: 'Link or create from {label}', vi: 'Liên kết hoặc tạo từ {label}' },
+  'node.linkHandleTitle': { en: 'Drag to connect, or drop on empty canvas to create a linked node', vi: 'Kéo để nối, hoặc thả vào chỗ trống để tạo node liên kết' },
+  'crop.dialogAria': { en: 'Crop {title}', vi: 'Cắt {title}' },
+  'crop.heading': { en: 'Crop "{title}"', vi: 'Cắt “{title}”' },
+  'crop.close': { en: 'Close crop dialog', vi: 'Đóng hộp thoại cắt ảnh' },
+  'crop.hint': { en: 'Drag to reframe, scroll or pinch to zoom. The original file never changes, reset anytime.', vi: 'Kéo để đổi khung hình, cuộn hoặc chụm để thu phóng. File gốc không đổi, đặt lại bất cứ lúc nào.' },
+  'crop.resetCrop': { en: 'Reset crop', vi: 'Đặt lại khung cắt' },
+  'crop.saveCrop': { en: 'Save crop', vi: 'Lưu khung cắt' },
+  'deleteDialog.link.title': { en: 'Remove link?', vi: 'Xoá liên kết?' },
+  'deleteDialog.link.body': { en: 'Remove "{title}" from the graph.', vi: 'Xoá "{title}" khỏi sơ đồ.' },
+  'deleteDialog.link.action': { en: 'Remove', vi: 'Xoá' },
+  'deleteDialog.diagram.title': { en: 'Delete diagram?', vi: 'Xoá sơ đồ?' },
+  'deleteDialog.diagram.body': { en: 'Delete "{title}" and its imported idea nodes from this project.', vi: 'Xoá "{title}" và các node ý tưởng được nhập từ sơ đồ này.' },
+  'deleteDialog.image.title': { en: 'Delete reference?', vi: 'Xoá ảnh tham khảo?' },
+  'deleteDialog.image.body': { en: 'Delete "{title}" and its links from this project.', vi: 'Xoá "{title}" và các liên kết của nó khỏi project.' },
+  'deleteDialog.generic.body': { en: 'Delete "{title}" from this project.', vi: 'Xoá "{title}" khỏi project.' },
+  'deleteDialog.idea.title': { en: 'Delete idea?', vi: 'Xoá ý tưởng?' },
+  'deleteDialog.palette.title': { en: 'Delete palette?', vi: 'Xoá bảng màu?' },
+  'deleteDialog.placeholder.title': { en: 'Delete placeholder?', vi: 'Xoá ô chờ?' },
+  'deleteDialog.frame.title': { en: 'Delete frame?', vi: 'Xoá khung?' },
+  'app.chooseAccentScheme': { en: 'Choose accent color scheme', vi: 'Chọn bảng màu nhấn' },
+  'version.heading': { en: 'Versions', vi: 'Phiên bản' },
+  'version.empty': { en: 'No node versions yet', vi: 'Chưa có phiên bản nào' },
+  'version.restore': { en: 'Restore this version', vi: 'Khôi phục phiên bản này' },
+  'version.restoreAria': { en: 'Restore node version {number}', vi: 'Khôi phục phiên bản {number}' },
+  'version.saved': { en: 'Saved', vi: 'Đã lưu' },
+  'version.from': { en: 'from {id}', vi: 'từ {id}' },
+  'version.trigger.labelChanged': { en: 'Renamed node', vi: 'Đổi tên node' },
+  'version.trigger.scoreUpdated': { en: 'Updated importance', vi: 'Đổi độ quan trọng' },
+  'version.trigger.imageAdded': { en: 'Added image', vi: 'Thêm ảnh' },
+  'version.trigger.imageRemoved': { en: 'Removed image', vi: 'Gỡ ảnh' },
+  'version.trigger.restore': { en: 'Restored node', vi: 'Khôi phục node' },
+  'version.trigger.created': { en: 'Created node', vi: 'Tạo node' },
+  'version.trigger.aiChangeAccepted': { en: 'Accepted AI change', vi: 'Đã nhận thay đổi của AI' },
+  'version.trigger.edited': { en: 'Edited node', vi: 'Sửa node' },
+  'node.askKiraAbout': { en: 'Ask Kira about {title}', vi: 'Hỏi Kira về {title}' },
+  'node.expandBranch': { en: 'Expand into branches', vi: 'Mở rộng nhánh' },
+  'node.expandBranchWhy': { en: 'Create 4-6 linked child nodes, undoable', vi: 'Tạo 4-6 node con liên kết, undo được' },
+  'node.askSomethingElse': { en: 'Ask something else...', vi: 'Hỏi câu khác...' },
+  'kiraSuggestion.idea-sharpen.label': { en: 'Sharpen this into a positioning line', vi: 'Mài thành một câu định vị' },
+  'kiraSuggestion.idea-sharpen.why': { en: 'Distill the idea to one sentence', vi: 'Rút ý tưởng về một câu' },
+  'kiraSuggestion.idea-kill.label': { en: 'What would kill this idea?', vi: 'Điều gì sẽ giết chết ý tưởng này?' },
+  'kiraSuggestion.idea-kill.why': { en: 'Stress-test the concept', vi: 'Thử thách lại ý tưởng' },
+  'kiraSuggestion.idea-adjacent.label': { en: 'Three adjacent territories', vi: 'Ba hướng lân cận' },
+  'kiraSuggestion.idea-adjacent.why': { en: 'Widen the exploration', vi: 'Mở rộng phạm vi tìm kiếm' },
+  'kiraSuggestion.idea-not-for.label': { en: 'Who is this NOT for?', vi: 'Ai KHÔNG phải đối tượng của ý này?' },
+  'kiraSuggestion.idea-not-for.why': { en: 'Sharpen the audience', vi: 'Làm rõ đối tượng' },
+  'kiraSuggestion.image-language.label': { en: 'Name the visual language here', vi: 'Gọi tên ngôn ngữ hình ảnh này' },
+  'kiraSuggestion.image-language.why': { en: 'Put words to the aesthetic', vi: 'Diễn giải thẩm mỹ bằng lời' },
+  'kiraSuggestion.image-brief.label': { en: 'Art-direction notes to brief a shoot', vi: 'Ghi chú art direction để brief buổi chụp' },
+  'kiraSuggestion.image-brief.why': { en: 'Turn a reference into a brief', vi: 'Biến ảnh tham khảo thành brief' },
+  'kiraSuggestion.image-cliche.label': { en: "What's the cliché risk?", vi: 'Rủi ro sáo mòn ở đâu?' },
+  'kiraSuggestion.image-cliche.why': { en: 'Catch overused tropes early', vi: 'Phát hiện sớm mô-típ cũ' },
+  'kiraSuggestion.image-palette.label': { en: 'Pull a palette brief from this', vi: 'Rút bảng màu từ ảnh này' },
+  'kiraSuggestion.image-palette.why': { en: 'Extract a usable color direction', vi: 'Lấy hướng màu dùng được ngay' },
+  'kiraSuggestion.palette-break.label': { en: 'Where does this palette break?', vi: 'Bảng màu này sẽ vỡ ở đâu?' },
+  'kiraSuggestion.palette-break.why': { en: 'Check accessibility/print risk', vi: 'Kiểm tra rủi ro khả năng đọc/in ấn' },
+  'kiraSuggestion.palette-roles.label': { en: 'Give each colour a role', vi: 'Gán vai trò cho từng màu' },
+  'kiraSuggestion.palette-roles.why': { en: 'Turn swatches into a system', vi: 'Biến mẫu màu thành hệ thống' },
+  'kiraSuggestion.palette-warmer.label': { en: 'A warmer sibling of this palette', vi: 'Một biến thể ấm hơn của bảng màu này' },
+  'kiraSuggestion.palette-warmer.why': { en: 'Explore a tonal variant', vi: 'Khám phá biến thể tông màu' },
+  'kiraSuggestion.palette-owned.label': { en: 'What brands already own this?', vi: 'Thương hiệu nào đã chiếm bảng màu này?' },
+  'kiraSuggestion.palette-owned.why': { en: 'Check differentiation', vi: 'Kiểm tra độ khác biệt' },
+  'kiraSuggestion.diagram-narrative.label': { en: 'Read this back as a narrative', vi: 'Đọc lại sơ đồ này như một câu chuyện' },
+  'kiraSuggestion.diagram-narrative.why': { en: 'Turn structure into a story', vi: 'Biến cấu trúc thành câu chuyện' },
+  'kiraSuggestion.diagram-weak-link.label': { en: 'Find the weakest link in this flow', vi: 'Tìm mắt xích yếu nhất trong luồng này' },
+  'kiraSuggestion.diagram-weak-link.why': { en: 'Spot the fragile step', vi: 'Phát hiện bước dễ gãy' },
+  'kiraSuggestion.diagram-compress.label': { en: 'Compress to five steps', vi: 'Rút gọn còn năm bước' },
+  'kiraSuggestion.diagram-compress.why': { en: 'Force clarity', vi: 'Ép sự rõ ràng' },
+  'kiraSuggestion.diagram-missing.label': { en: "What's missing between A and B?", vi: 'Còn thiếu gì giữa A và B?' },
+  'kiraSuggestion.diagram-missing.why': { en: 'Surface the gap', vi: 'Lộ ra khoảng trống' },
+  'kiraSuggestion.placeholder-brief.label': { en: 'Write the brief for this slot', vi: 'Viết brief cho ô này' },
+  'kiraSuggestion.placeholder-brief.why': { en: 'Define what should fill it', vi: 'Xác định thứ nên lấp vào' },
+  'kiraSuggestion.placeholder-refs.label': { en: 'Three references I should look for', vi: 'Ba ảnh tham khảo nên tìm' },
+  'kiraSuggestion.placeholder-refs.why': { en: 'Kickstart sourcing', vi: 'Khởi động việc tìm nguồn' },
+  'kiraSuggestion.placeholder-job.label': { en: 'What job does this image do?', vi: 'Ô ảnh này làm nhiệm vụ gì?' },
+  'kiraSuggestion.placeholder-job.why': { en: 'Clarify its function', vi: 'Làm rõ chức năng' },
+  'kiraSuggestion.placeholder-format.label': { en: 'Suggest an alternative format', vi: 'Gợi ý định dạng khác' },
+  'kiraSuggestion.placeholder-format.why': { en: 'Consider a different medium', vi: 'Cân nhắc chất liệu khác' },
+  'kiraSuggestion.board-summary.label': { en: 'Summarize this board as a creative direction', vi: 'Tóm tắt bảng này thành một hướng sáng tạo' },
+  'kiraSuggestion.board-summary.why': { en: 'One clear read of the whole board', vi: 'Một cách đọc rõ ràng cho cả bảng' },
+  'kiraSuggestion.board-thin.label': { en: 'Where is this board thin?', vi: 'Bảng này mỏng ở đâu?' },
+  'kiraSuggestion.board-thin.why': { en: 'Spot the weak spots', vi: 'Phát hiện điểm yếu' },
+  'kiraSuggestion.board-group.label': { en: 'Group these into three territories', vi: 'Gom thành ba hướng' },
+  'kiraSuggestion.board-group.why': { en: 'Cluster the noise', vi: 'Gom bớt sự lộn xộn' },
+  'kiraSuggestion.board-slide.label': { en: 'Write the one-slide summary', vi: 'Viết tóm tắt một slide' },
+  'kiraSuggestion.board-slide.why': { en: 'Prep a stakeholder read', vi: 'Chuẩn bị bản đọc cho stakeholder' },
+  'version.savedVersion': { en: 'Saved version', vi: 'Phiên bản đã lưu' },
+  'version.history.title': { en: 'Version History', vi: 'Lịch sử phiên bản' },
+  'version.history.summary': { en: '{branches} · {versions}', vi: '{branches} · {versions}' },
+  'version.history.branch': { en: '{count} branch', vi: '{count} nhánh' },
+  'version.history.branches': { en: '{count} branches', vi: '{count} nhánh' },
+  'version.history.savedVersion': { en: '{count} saved version', vi: '{count} phiên bản đã lưu' },
+  'version.history.savedVersions': { en: '{count} saved versions', vi: '{count} phiên bản đã lưu' },
+  'version.history.close': { en: 'Close version history', vi: 'Đóng lịch sử phiên bản' },
+  'version.history.branchesAria': { en: 'Branches', vi: 'Nhánh' },
+  'version.history.noHead': { en: 'no head', vi: 'chưa có đầu nhánh' },
+  'version.history.newBranchName': { en: 'New branch name', vi: 'Tên nhánh mới' },
+  'version.history.newBranch': { en: 'New branch', vi: 'Nhánh mới' },
+  'version.history.createBranch': { en: 'Create branch', vi: 'Tạo nhánh' },
+  'version.history.branchFallback': { en: 'Branch', vi: 'Nhánh' },
+  'version.history.version': { en: '{count} version', vi: '{count} phiên bản' },
+  'version.history.versions': { en: '{count} versions', vi: '{count} phiên bản' },
+  'version.history.saveCheckpoint': { en: 'Save checkpoint', vi: 'Lưu điểm chốt' },
+  'version.history.empty': { en: 'No saved versions on this branch', vi: 'Chưa có phiên bản nào trên nhánh này' },
+  'palette.colorStripAria': { en: 'Color palette', vi: 'Bảng màu' },
+  'palette.colorsAria': { en: 'Palette colors', vi: 'Màu trong bảng' },
+  'palette.removeColor': { en: 'Remove color', vi: 'Xoá màu' },
+  'palette.removeColorAria': { en: 'Remove palette color {number}', vi: 'Xoá màu {number} trong bảng' },
+  'palette.extractedColors': { en: 'Extracted image colors', vi: 'Màu trích từ ảnh' },
+  'app.quit.title': { en: 'Quit KIRA?', vi: 'Thoát KIRA?' },
+  'app.quit.withoutSaving': { en: 'Quit without saving', vi: 'Thoát, không lưu' },
+  'app.quit.more': { en: ' and {count} more', vi: ' và {count} file khác' },
+  'app.quit.body.single': { en: 'A file has unsaved changes: {shown}. Quitting discards them.', vi: 'Một file có thay đổi chưa lưu: {shown}. Thoát sẽ mất các thay đổi này.' },
+  'app.quit.body.multiple': { en: 'These files have unsaved changes: {shown}. Quitting discards them.', vi: 'Các file sau có thay đổi chưa lưu: {shown}. Thoát sẽ mất các thay đổi này.' },
+  'app.closeFile.title': { en: 'Close {title}?', vi: 'Đóng {title}?' },
+  'app.closeFile.body': { en: 'This file has unsaved changes. Closing the tab discards them.', vi: 'File này có thay đổi chưa lưu. Đóng tab sẽ mất các thay đổi.' },
+  'app.closeFile.withoutSaving': { en: 'Close without saving', vi: 'Đóng, không lưu' },
+  'app.accentHex': { en: 'Accent {hex}', vi: 'Màu nhấn {hex}' },
+  'app.generatedCanvas': { en: 'Generated canvas', vi: 'Nền tạo tự động' },
+  'app.accentSchemeTitle': { en: 'Accent scheme', vi: 'Bảng màu nhấn' },
+  'app.accentSchemeCanvas': { en: 'canvas {hex}', vi: 'nền {hex}' },
+  'properties.heading': { en: 'Properties', vi: 'Thuộc tính' },
+  'properties.importance': { en: 'Importance', vi: 'Độ quan trọng' },
+  'properties.dimensions': { en: 'Dimensions', vi: 'Kích thước' },
+  'properties.size': { en: 'Size', vi: 'Dung lượng' },
+  'properties.type': { en: 'Type', vi: 'Loại' },
+  'properties.created': { en: 'Created', vi: 'Tạo lúc' },
+  'properties.added': { en: 'Added', vi: 'Thêm lúc' },
+  'properties.updated': { en: 'Updated', vi: 'Sửa lúc' },
+  'status.desktopAppRequired': { en: 'Desktop app required', vi: 'Cần bản desktop' },
+  'status.unavailable': { en: 'Unavailable', vi: 'Không khả dụng' },
+  'status.extensionRefreshed': { en: 'Extension status refreshed', vi: 'Đã làm mới trạng thái extension' },
+  'status.extensionUnavailable': { en: 'Extension status unavailable', vi: 'Không rõ trạng thái extension' },
+  'status.templateLoaded': { en: '{title} loaded', vi: 'Đã nạp {title}' },
+  'status.kiraDrafted': { en: 'Kira: {provider} drafted {count} nodes', vi: 'Kira: {provider} đã dựng {count} node' },
+  'status.duplicateCaptureSkipped': { en: 'Duplicate browser capture skipped', vi: 'Đã bỏ qua ảnh trùng từ trình duyệt' },
+  'status.created': { en: 'Created {title}', vi: 'Đã tạo {title}' },
+  'status.attached': { en: 'Attached {title}', vi: 'Đã gắn {title}' },
+  'status.replacedWith': { en: 'Replaced reference with {title}', vi: 'Đã thay tư liệu bằng {title}' },
+  'status.moved': { en: 'Moved {title}', vi: 'Đã di chuyển {title}' },
+  'status.movedReference': { en: 'Moved reference', vi: 'Đã di chuyển tư liệu' },
+  'status.dropped': { en: 'Dropped {title}', vi: 'Đã thả {title}' },
+  'status.replacementNeedsImage': { en: 'Replacement needs an image file', vi: 'Cần một file ảnh để thay thế' },
+  'status.replaced': { en: 'Replaced {title}', vi: 'Đã thay {title}' },
+  'status.replacedTitleWith': { en: 'Replaced {title} with {source}', vi: 'Đã thay {title} bằng {source}' },
+  'status.placeholderNeedsImage': { en: 'Placeholder needs an image file', vi: 'Cần một file ảnh cho ô chờ' },
+  'status.readingEagle': { en: 'Reading Eagle', vi: 'Đang đọc Eagle' },
+  'status.eagleReferencesImported': { en: '{count} Eagle reference(s) imported', vi: 'Đã nhập {count} ảnh từ Eagle' },
+  'status.eagleUnavailable': { en: 'Eagle unavailable', vi: 'Eagle không khả dụng' },
+  'status.capturingScreen': { en: 'Capturing screen', vi: 'Đang chụp màn hình' },
+  'status.captureCanceled': { en: 'Capture canceled', vi: 'Đã huỷ chụp' },
+  'status.screenCaptured': { en: '{count} screen captured', vi: 'Đã chụp {count} ảnh màn hình' },
+  'status.captureFailed': { en: 'Capture failed', vi: 'Chụp thất bại' },
+  'status.browserCaptureImported': { en: '{count} browser capture imported', vi: 'Đã nhập {count} ảnh từ trình duyệt' },
+  'status.browserCapturesImported': { en: '{count} browser capture(s) imported', vi: 'Đã nhập {count} ảnh từ trình duyệt' },
+  'status.urlCaptured': { en: '{count} URL captured', vi: 'Đã lấy {count} URL' },
+  'status.clipboardUnavailable': { en: 'Clipboard text is unavailable', vi: 'Không đọc được clipboard' },
+  'status.clipboardReadFailed': { en: "Couldn't read clipboard — paste the URL onto the canvas with Cmd+V instead", vi: 'Không đọc được clipboard, hãy dán URL vào canvas bằng Cmd+V' },
+  'status.clipboardNoUrl': { en: 'Clipboard does not contain a URL', vi: 'Clipboard không chứa URL' },
+  'status.referencesImported': { en: '{count} reference(s) imported', vi: 'Đã nhập {count} tư liệu' },
+  'status.addedAndSkipped': { en: '{added} added · {skipped} duplicate(s) skipped', vi: 'Đã thêm {added} · bỏ qua {skipped} bản trùng' },
+  'status.nodeRestoreFailed': { en: 'Node restore failed', vi: 'Khôi phục node thất bại' },
+  'status.aiGenerationFailed': { en: 'AI generation failed', vi: 'AI tạo nội dung thất bại' },
+  'status.signInToCodex': { en: 'Sign in to Codex (ChatGPT) to run this AI task, then try again.', vi: 'Đăng nhập Codex (ChatGPT) để chạy việc AI này, rồi thử lại.' },
+  'status.kiraProposedSubIdeas': { en: 'Kira: proposed {count} sub-ideas for "{title}" — review in {needsYou}', vi: 'Kira: đã đề xuất {count} ý con cho "{title}", xem ở {needsYou}' },
+  'status.signInToCodexInSettings': { en: '{provider}: sign in to Codex in Settings to continue', vi: '{provider}: hãy đăng nhập Codex trong Cài đặt để tiếp tục' },
+  'status.kiraPrefixed': { en: 'Kira: {status}', vi: 'Kira: {status}' },
+  'status.kiraCouldNotComplete': { en: 'Kira could not complete that.', vi: 'Kira chưa làm xong việc này.' },
+  'status.kiraWaitingForYou': { en: 'Kira: {provider}: {reason} — waiting in {needsYou}', vi: 'Kira: {provider}: {reason}, đang chờ ở {needsYou}' },
+  'status.similarReferencesSelected': { en: '{count} similar reference(s) selected', vi: 'Đã chọn {count} tư liệu tương tự' },
+  'status.diagramImported': { en: '{ideas} diagram idea(s) and {links} link(s) imported', vi: 'Đã nhập {ideas} ý từ sơ đồ và {links} liên kết' },
+  'status.titleAdded': { en: '{title} added', vi: 'Đã thêm {title}' },
+  'status.contactSheetExported': { en: 'Contact sheet exported', vi: 'Đã xuất bảng tổng hợp' },
+  'status.exportCanceled': { en: 'Export canceled', vi: 'Đã huỷ xuất' },
+  'status.exportFailed': { en: 'Export failed', vi: 'Xuất thất bại' },
+  'status.contactSheetDownloaded': { en: 'Contact sheet downloaded', vi: 'Đã tải bảng tổng hợp' },
+  'status.slidesExported': { en: 'Slides exported', vi: 'Đã xuất slide' },
+  'status.slidesDownloaded': { en: 'Slides downloaded', vi: 'Đã tải slide' },
+  'status.buildingPowerpoint': { en: 'Building PowerPoint…', vi: 'Đang dựng PowerPoint…' },
+  'status.powerpointExportFailed': { en: 'PowerPoint export failed{reason}', vi: 'Xuất PowerPoint thất bại{reason}' },
+  'status.missingImagesNote': { en: ' ({count} image(s) could not be included)', vi: ' (không gắn được {count} ảnh)' },
+  'status.powerpointExported': { en: 'PowerPoint exported', vi: 'Đã xuất PowerPoint' },
+  'status.powerpointDownloaded': { en: 'PowerPoint downloaded', vi: 'Đã tải PowerPoint' },
+  'status.printDialogOpened': { en: 'Print dialog opened. Choose "Save as PDF".', vi: 'Đã mở hộp thoại in. Chọn "Save as PDF".' },
+  'status.savedHtmlForPdf': { en: 'Saved HTML. Open it and print to PDF.', vi: 'Đã lưu HTML. Mở file và in ra PDF.' },
+  'status.exportCanceledNoImport': { en: 'Export canceled, so there is no .pptx to import', vi: 'Đã huỷ xuất, không có file .pptx để nhập' },
+  'status.pptxReady': { en: 'PPTX ready', vi: 'File PPTX đã sẵn sàng' },
+  'status.noImportFile': { en: 'There is no .pptx to import', vi: 'Không có file .pptx để nhập' },
+  'status.importHintGoogleSlides': { en: 'In Google Slides use File ▸ Import slides.', vi: 'Trong Google Slides, dùng File ▸ Import slides.' },
+  'status.importHintCanva': { en: 'In Canva use Upload ▸ your .pptx file.', vi: 'Trong Canva, dùng Upload ▸ chọn file .pptx.' },
+  'status.draftRebuilt': { en: 'Draft rebuilt', vi: 'Đã dựng lại bản nháp' },
+  'status.draftRebuiltWithProvider': { en: 'Draft rebuilt · {provider}', vi: 'Đã dựng lại bản nháp · {provider}' },
+  'status.exportedMarkdown': { en: 'Exported Markdown', vi: 'Đã xuất Markdown' },
+  'status.markdownDownloaded': { en: 'Markdown downloaded', vi: 'Đã tải Markdown' },
+  'status.exportedHtml': { en: 'Exported HTML', vi: 'Đã xuất HTML' },
+  'status.htmlDownloaded': { en: 'HTML downloaded', vi: 'Đã tải HTML' },
+  'status.checkpointSaved': { en: 'Pre-presentation checkpoint saved', vi: 'Đã lưu điểm chốt trước khi trình chiếu' },
+  'status.versionSaved': { en: 'Version saved', vi: 'Đã lưu phiên bản' },
+  'status.restoreFailedInvalid': { en: 'Restore failed: "{label}" is not a valid project', vi: 'Khôi phục thất bại: "{label}" không phải project hợp lệ' },
+  'status.restored': { en: 'Restored {label}', vi: 'Đã khôi phục {label}' },
+  'status.versionRestoreFailed': { en: 'Version restore failed', vi: 'Khôi phục phiên bản thất bại' },
+  'status.branch': { en: 'Branch: {name}', vi: 'Nhánh: {name}' },
+  'status.branchCheckoutFailedMissing': { en: 'Branch checkout failed: {name} (its saved version is no longer in history)', vi: 'Không chuyển được sang nhánh {name} (phiên bản đã lưu không còn trong lịch sử)' },
+  'status.branchCheckoutFailedInvalid': { en: 'Branch checkout failed: {name} (its saved version is not a valid project)', vi: 'Không chuyển được sang nhánh {name} (phiên bản đã lưu không hợp lệ)' },
+  'status.branchCheckoutFailed': { en: 'Branch checkout failed: {name}', vi: 'Không chuyển được sang nhánh {name}' },
+  'status.branchCreated': { en: 'Created branch {name}', vi: 'Đã tạo nhánh {name}' },
+  'status.projectSaved': { en: 'Project saved', vi: 'Đã lưu project' },
+  'status.saveFailedWithReason': { en: 'Save failed: {reason}', vi: 'Lưu thất bại: {reason}' },
+  'status.saveFailed': { en: 'Save failed', vi: 'Lưu thất bại' },
+  'status.importFailedInvalidJson': { en: 'Import failed: "{name}" is not valid JSON', vi: 'Nhập thất bại: "{name}" không phải JSON hợp lệ' },
+  'status.importFailedInvalidProject': { en: 'Import failed: "{name}" is not a KIRA project, or was saved by an unsupported version', vi: 'Nhập thất bại: "{name}" không phải project KIRA, hoặc được lưu bởi phiên bản không hỗ trợ' },
+  'status.imported': { en: 'Imported {name}', vi: 'Đã nhập {name}' },
+  'status.importFailedCouldNotRead': { en: 'Import failed: could not read "{name}"', vi: 'Nhập thất bại: không đọc được "{name}"' },
+  'status.profileAdded': { en: '{provider} profile added', vi: 'Đã thêm hồ sơ {provider}' },
+  'status.profileRemoved': { en: '{provider} profile removed', vi: 'Đã gỡ hồ sơ {provider}' },
+  'status.onboardingCompleted': { en: 'Onboarding completed', vi: 'Đã hoàn tất onboarding' },
+  'status.onboardingReset': { en: 'Onboarding reset', vi: 'Đã đặt lại onboarding' },
+  'status.installPathCopied': { en: '{title}: install path copied', vi: '{title}: đã sao chép đường dẫn cài đặt' },
+  'status.chromePathCopied': { en: 'Chrome install folder path copied', vi: 'Đã sao chép đường dẫn thư mục cài Chrome' },
+  'status.secretEmpty': { en: 'Secret is empty', vi: 'Chưa nhập khoá bí mật' },
+  'status.secretSaved': { en: 'Secret saved to macOS Keychain', vi: 'Đã lưu khoá bí mật vào macOS Keychain' },
+  'status.secretSaveFailed': { en: 'Secret save failed', vi: 'Lưu khoá bí mật thất bại' },
+  'status.secretDeleted': { en: 'Secret deleted', vi: 'Đã xoá khoá bí mật' },
+  'status.secretDeleteFailed': { en: 'Secret delete failed', vi: 'Xoá khoá bí mật thất bại' },
+  'status.providerTestFailed': { en: 'Provider test failed', vi: 'Kiểm tra provider thất bại' },
+  'status.modelListingFailed': { en: 'Model listing failed', vi: 'Lấy danh sách model thất bại' },
+  'version.defaultLabel': { en: 'Version {number}', vi: 'Phiên bản {number}' },
+  'version.restoreLabel': { en: 'Restore: {label}', vi: 'Khôi phục: {label}' },
+  'canvas.contextMenu.canvasActions': { en: 'Canvas actions', vi: 'Thao tác canvas' },
+  'canvas.contextMenu.frameActions': { en: 'Frame actions', vi: 'Thao tác khung' },
+  'canvas.contextMenu.linkActions': { en: 'Link actions', vi: 'Thao tác liên kết' },
+  'settings.tab.general': { en: 'General', vi: 'Chung' },
+  'settings.tab.capture': { en: 'Capture', vi: 'Lấy ảnh' },
+  'settings.tab.ai': { en: 'AI', vi: 'AI' },
+  'settings.tab.advanced': { en: 'Advanced', vi: 'Nâng cao' },
+  'settings.dialogAria': { en: 'Settings', vi: 'Cài đặt' },
+  'settings.sectionsAria': { en: 'Settings sections', vi: 'Mục cài đặt' },
+  'settings.close': { en: 'Close settings', vi: 'Đóng cài đặt' },
+  'settings.general.aiDefaultsAria': { en: 'AI defaults', vi: 'Mặc định AI' },
+  'settings.general.routing': { en: 'Routing', vi: 'Định tuyến' },
+  'settings.general.remote': { en: 'Remote', vi: 'Dịch vụ từ xa' },
+  'settings.general.providersCount': { en: 'Providers {connected}/{total}', vi: 'Provider {connected}/{total}' },
+  'settings.general.localAvailability': { en: 'Local {availability}', vi: 'Tại máy: {availability}' },
+  'settings.general.available': { en: 'available', vi: 'khả dụng' },
+  'settings.general.unavailable': { en: 'unavailable', vi: 'không khả dụng' },
+  'settings.general.railIcons': { en: 'Rail icons', vi: 'Icon thanh công cụ' },
+  'settings.general.railIconsHint': { en: 'Color identifies each tool by node kind. Monochrome keeps the same drawings in a single ink tone.', vi: 'Màu phân biệt từng công cụ theo loại node. Đơn sắc giữ nguyên hình vẽ nhưng chỉ một tông mực.' },
+  'settings.general.color': { en: 'Color', vi: 'Có màu' },
+  'settings.general.monochrome': { en: 'Monochrome', vi: 'Đơn sắc' },
+  'settings.general.localModel': { en: 'Local model', vi: 'Model tại máy' },
+  'settings.general.local': { en: 'Local', vi: 'Tại máy' },
+  'settings.general.appleFoundationModels': { en: 'Apple Foundation Models', vi: 'Apple Foundation Models' },
+  'settings.general.status': { en: 'Status', vi: 'Trạng thái' },
+  'settings.general.defaultUse': { en: 'Default use', vi: 'Dùng mặc định cho' },
+  'settings.general.taggingClassification': { en: 'Tagging, classification', vi: 'Gắn thẻ, phân loại' },
+  'settings.capture.extensionsAria': { en: 'Extensions', vi: 'Extension' },
+  'settings.capture.extensions': { en: 'Extensions', vi: 'Extension' },
+  'settings.capture.extensionsHint': { en: 'The fastest way material enters a project: drag an image off any page straight into a node, no upload step. Install the bundled helper into Chrome/Chromium or Safari to turn it on.', vi: 'Cách nhanh nhất để đưa tư liệu vào project: kéo ảnh từ bất kỳ trang web nào thẳng vào node, không cần tải lên. Cài extension đi kèm vào Chrome/Chromium hoặc Safari để bật tính năng này.' },
+  'settings.capture.detectInstalled': { en: 'Detect installed extensions', vi: 'Kiểm tra extension đã cài' },
+  'settings.capture.installed': { en: 'Installed', vi: 'Đã cài' },
+  'settings.capture.installSteps': { en: 'Install steps', vi: 'Các bước cài đặt' },
+  'settings.capture.copyInstallPath': { en: 'Copy the install folder path', vi: 'Sao chép đường dẫn thư mục cài' },
+  'settings.capture.copyPath': { en: 'Copy path', vi: 'Sao chép đường dẫn' },
+  'settings.capture.openChromeExtensions': { en: 'Open chrome://extensions', vi: 'Mở chrome://extensions' },
+  'settings.capture.turnOnDeveloperMode': { en: 'Turn on Developer mode (top right of that page)', vi: 'Bật Developer mode (góc trên bên phải trang đó)' },
+  'settings.capture.loadUnpacked': { en: 'Click "Load unpacked" and paste the copied path', vi: 'Bấm "Load unpacked" và dán đường dẫn đã sao chép' },
+  'settings.advanced.subtitle': { en: 'Routing, secrets, usage, onboarding', vi: 'Định tuyến, khoá bí mật, mức dùng, onboarding' },
+  'settings.advanced.routingPreview': { en: 'Routing preview', vi: 'Xem trước định tuyến' },
+  'settings.advanced.routingPreviewAria': { en: 'AI task routing preview', vi: 'Xem trước định tuyến việc AI' },
+  'settings.advanced.tasksCount': { en: '{count} tasks', vi: '{count} việc' },
+  'settings.advanced.secrets': { en: 'Secrets', vi: 'Khoá bí mật' },
+  'settings.advanced.secretsStored': { en: '{count} stored', vi: 'Đã lưu {count}' },
+  'settings.advanced.noBrowserTokens': { en: 'No browser tokens', vi: 'Không có token trình duyệt' },
+  'settings.advanced.remoteCount': { en: '{stored}/{total} remote', vi: '{stored}/{total} từ xa' },
+  'settings.advanced.usage': { en: 'Usage', vi: 'Mức dùng' },
+  'settings.advanced.apiBilled': { en: '{count} API billed', vi: '{count} tính phí qua API' },
+  'settings.advanced.byok': { en: 'Bring your own API key', vi: 'Tự mang API key' },
+  'settings.advanced.localFirstFallback': { en: 'Local-first fallback', vi: 'Ưu tiên dự phòng tại máy' },
+  'settings.advanced.noSubscriptionPassthrough': { en: 'No subscription passthrough', vi: 'Không trung chuyển gói thuê bao' },
+  'settings.advanced.onboarding': { en: 'Onboarding', vi: 'Onboarding' },
+  'settings.advanced.replayReset': { en: 'Replay / reset', vi: 'Xem lại / đặt lại' },
+  'settings.advanced.onboardingHint': { en: 'Replay first-run setup for AI providers, local fallback, and browser capture.', vi: 'Xem lại bước thiết lập đầu tiên cho provider AI, dự phòng tại máy, và lấy ảnh từ trình duyệt.' },
+  'settings.advanced.openWelcome': { en: 'Open Welcome.kira', vi: 'Mở Welcome.kira' },
+  'settings.advanced.resetOnboarding': { en: 'Reset onboarding', vi: 'Đặt lại onboarding' },
+  'settings.ai.defaultModel': { en: 'Default model', vi: 'Model mặc định' },
+  'settings.ai.defaultModelHint': { en: 'Kira and every AI feature use this model unless you pick another one where you are.', vi: 'Kira và mọi tính năng AI dùng model này trừ khi bạn chọn model khác ngay tại chỗ.' },
+  'settings.ai.connectServiceBelow': { en: 'Connect a service below', vi: 'Kết nối một dịch vụ bên dưới' },
+  'settings.ai.aiServices': { en: 'AI services', vi: 'Dịch vụ AI' },
+  'settings.ai.connectedOneModel': { en: 'Connected · 1 model', vi: 'Đã kết nối · 1 model' },
+  'settings.ai.connectedModels': { en: 'Connected · {count} models', vi: 'Đã kết nối · {count} model' },
+  'settings.ai.notSignedIn': { en: 'Not signed in', vi: 'Chưa đăng nhập' },
+  'settings.ai.usesClaudeCodeCli': { en: 'Uses the Claude Code CLI on this Mac', vi: 'Dùng Claude Code CLI trên máy này' },
+  'settings.ai.runsOnThisMac': { en: 'Runs on this Mac', vi: 'Chạy trên máy này' },
+  'settings.ai.keySavedNotChecked': { en: 'Key saved, not checked yet', vi: 'Đã lưu key, chưa kiểm tra' },
+  'settings.ai.noApiKeyYet': { en: 'No API key yet', vi: 'Chưa có API key' },
+  'settings.ai.signOut': { en: 'Sign out', vi: 'Đăng xuất' },
+  'settings.ai.check': { en: 'Check', vi: 'Kiểm tra' },
+  'settings.ai.checkAgain': { en: 'Check again', vi: 'Kiểm tra lại' },
+  'settings.ai.signInWithChatGpt': { en: 'Sign in with ChatGPT', vi: 'Đăng nhập bằng ChatGPT' },
+  'settings.ai.removeKey': { en: 'Remove key', vi: 'Gỡ key' },
+  'settings.ai.connect': { en: 'Connect', vi: 'Kết nối' },
+  'settings.ai.apiKeyAria': { en: '{name} API key', vi: 'API key của {name}' },
+  'settings.ai.pasteApiKey': { en: 'Paste your API key', vi: 'Dán API key của bạn' },
+  'settings.ai.keychainHint': { en: 'Stored in the macOS Keychain. Connecting checks the key and loads its models.', vi: 'Lưu trong macOS Keychain. Kết nối sẽ kiểm tra key và nạp danh sách model.' },
+  'settings.ai.advancedHint': { en: 'Base URL, auth mode, custom services and which service handles image tagging.', vi: 'Base URL, chế độ xác thực, dịch vụ tuỳ chỉnh và dịch vụ nào xử lý gắn thẻ ảnh.' },
+  'settings.ai.providerRegistryAria': { en: 'Provider registry', vi: 'Danh sách provider' },
+  'settings.ai.moreProviders': { en: 'More providers', vi: 'Provider khác' },
+  'settings.ai.providerType': { en: 'Provider type', vi: 'Loại provider' },
+  'settings.ai.add': { en: 'Add', vi: 'Thêm' },
+  'settings.ai.signedInToCodex': { en: 'Signed in to Codex', vi: 'Đã đăng nhập Codex' },
+  'settings.ai.useSignInCode': { en: 'Use a sign-in code', vi: 'Dùng mã đăng nhập' },
+  'settings.ai.defaultTasksAria': { en: 'Default tasks for active provider', vi: 'Việc mặc định của provider đang chọn' },
+  'settings.ai.runtimeStatusAria': { en: 'Provider runtime status', vi: 'Trạng thái hoạt động của provider' },
+  'settings.ai.localRuntime': { en: 'Local runtime', vi: 'Chạy tại máy' },
+  'settings.ai.keychainSecret': { en: 'Keychain secret', vi: 'Khoá trong Keychain' },
+  'settings.ai.noSecret': { en: 'No secret', vi: 'Chưa có khoá' },
+  'settings.ai.tested': { en: 'Tested {time}', vi: 'Đã kiểm tra {time}' },
+  'settings.ai.untested': { en: 'Untested', vi: 'Chưa kiểm tra' },
+  'settings.deleteProvider.title': { en: 'Delete {name}?', vi: 'Xoá {name}?' },
+  'settings.deleteProvider.titleGeneric': { en: 'Delete provider', vi: 'Xoá provider' },
+  'settings.deleteProvider.body': { en: "This removes the profile and its stored API key from the macOS Keychain. This can't be undone.", vi: 'Việc này xoá hồ sơ và API key đã lưu khỏi macOS Keychain. Không thể hoàn tác.' },
+  'settings.deleteProvider.confirm': { en: 'Delete profile', vi: 'Xoá hồ sơ' },
+  'workspace.saved': { en: 'Saved', vi: 'Đã lưu' },
+  'workspace.save': { en: 'Save', vi: 'Lưu' },
+  'workspace.aria': { en: 'Workspace', vi: 'Không gian làm việc' },
+  'workspace.contentSources': { en: 'Content sources', vi: 'Nguồn nội dung' },
+  'workspace.closePanel': { en: 'Close {label}', vi: 'Đóng {label}' },
+  'workspace.openPanel': { en: 'Open {label}', vi: 'Mở {label}' },
+  'workspace.fileActions': { en: 'File actions', vi: 'Thao tác file' },
+  'workspace.import': { en: 'Import', vi: 'Nhập' },
+  'workspace.importProject': { en: 'Import project', vi: 'Nhập project' },
+  'workspace.importProjectFile': { en: 'Import project file', vi: 'File project cần nhập' },
+  'workspace.fileTools': { en: 'File tools', vi: 'Công cụ file' },
+  'workspace.new': { en: 'New', vi: 'Mới' },
+  'workspace.open': { en: 'Open', vi: 'Mở' },
+  'workspace.settings': { en: 'Settings', vi: 'Cài đặt' },
+  'workspace.openSettings': { en: 'Open Settings', vi: 'Mở Cài đặt' },
+  'settings.claudeCode.connected': { en: 'Connected', vi: 'Đã kết nối' },
+  'settings.claudeCode.notConnected': { en: 'Not connected', vi: 'Chưa kết nối' },
+  'settings.claudeCode.detectedAndSignedIn': { en: 'Claude Code CLI detected and signed in', vi: 'Đã phát hiện Claude Code CLI và đã đăng nhập' },
+  'settings.claudeCode.notCheckedYet': { en: 'Not checked yet. Run Test to look for the CLI on this machine.', vi: 'Chưa kiểm tra. Bấm Kiểm tra để tìm CLI trên máy này.' },
+  'settings.claudeCode.explainer1': { en: 'KIRA never renders or stores your Claude.ai login itself. Signing in opens Terminal and runs', vi: 'KIRA không hiển thị hay lưu trữ phiên đăng nhập Claude.ai của bạn. Đăng nhập sẽ mở Terminal và chạy' },
+  'settings.claudeCode.explainer2': { en: 'there, so the CLI completes the flow and keeps the session; KIRA only checks status and runs tasks through it. Run Test once the terminal reports you are signed in.', vi: 'ở đó, để CLI tự hoàn tất luồng đăng nhập và giữ phiên; KIRA chỉ kiểm tra trạng thái và chạy việc qua nó. Bấm Kiểm tra khi terminal báo bạn đã đăng nhập.' },
+  'settings.claudeCode.signInInTerminal': { en: 'Sign in in Terminal', vi: 'Đăng nhập trong Terminal' },
+  'link.sourceFallback': { en: 'Source', vi: 'Nguồn' },
+  'link.targetFallback': { en: 'Target', vi: 'Đích' },
+  'status.ready': { en: 'Ready', vi: 'Sẵn sàng' },
+  'diagnostics.refsCount': { en: '{title} · {count}/2 refs', vi: '{title} · {count}/2 ảnh' },
+  'diagnostics.missingAsset': { en: 'Missing asset', vi: 'Thiếu file ảnh' },
+  'diagnostics.unlinkedReference': { en: 'Unlinked reference', vi: 'Tư liệu chưa liên kết' },
+  'diagnostics.duplicateCandidates': { en: 'Duplicate candidates', vi: 'Có thể trùng lặp' },
+  'diagnostics.bitDiff': { en: '{first} / {second} · {distance} bit diff', vi: '{first} / {second} · lệch {distance} bit' },
+  'inspector.kind.moodboard': { en: 'Moodboard', vi: 'Moodboard' },
+  'inspector.kind.ideaboard': { en: 'Ideaboard', vi: 'Ideaboard' },
+  'app.accentPreset.cyan': { en: 'Cyan', vi: 'Lục lam' },
+  'app.accentPreset.amber': { en: 'Amber', vi: 'Hổ phách' },
+  'app.accentPreset.sage': { en: 'Sage', vi: 'Xanh ô liu' },
+  'app.accentPreset.violet': { en: 'Violet', vi: 'Tím' },
+  'app.accentPreset.rose': { en: 'Rose', vi: 'Hồng' },
+  'app.accentPreset.custom': { en: 'Custom', vi: 'Tự chọn' },
 }
 
 function readStoredLang(): Lang {
@@ -1287,6 +1825,7 @@ function NodeRichEditor({
   overlayMode = false,
   onAskKira,
   onSlashMenuOpenChange,
+  lang = 'en',
 }: {
   kind: GraphNodeKind
   nodeId: string
@@ -1298,6 +1837,7 @@ function NodeRichEditor({
   editable?: boolean
   overlayMode?: boolean
   onAskKira?: (action: AskKiraAction, selectedText: string) => void
+  lang?: Lang
   // Lets the side-peek's own Escape-to-close effect (GraphCanvas, gated on
   // isSlashMenuOpen) know to let the slash menu's own Escape handler run
   // first instead of closing the whole side-peek out from under it.
@@ -1440,16 +1980,16 @@ function NodeRichEditor({
     <>
       {overlayMode && (
         <BubbleMenu editor={editor} className="node-bubble-menu">
-          <button type="button" className={editor.isActive('bold') ? 'icon-button sm is-active' : 'icon-button sm'} aria-label="Bold" onClick={() => editor.chain().focus().toggleBold().run()}>
+          <button type="button" className={editor.isActive('bold') ? 'icon-button sm is-active' : 'icon-button sm'} aria-label={t('editor.bold', lang)} onClick={() => editor.chain().focus().toggleBold().run()}>
             <TextB size={13} weight="bold" />
           </button>
-          <button type="button" className={editor.isActive('italic') ? 'icon-button sm is-active' : 'icon-button sm'} aria-label="Italic" onClick={() => editor.chain().focus().toggleItalic().run()}>
+          <button type="button" className={editor.isActive('italic') ? 'icon-button sm is-active' : 'icon-button sm'} aria-label={t('editor.italic', lang)} onClick={() => editor.chain().focus().toggleItalic().run()}>
             <TextItalic size={13} />
           </button>
-          <button type="button" className={editor.isActive('heading') ? 'icon-button sm is-active' : 'icon-button sm'} aria-label="Heading" onClick={cycleHeading}>
+          <button type="button" className={editor.isActive('heading') ? 'icon-button sm is-active' : 'icon-button sm'} aria-label={t('editor.heading', lang)} onClick={cycleHeading}>
             <TextH size={13} />
           </button>
-          <button type="button" className={editor.isActive('link') ? 'icon-button sm is-active' : 'icon-button sm'} aria-label="Link" onClick={toggleLink}>
+          <button type="button" className={editor.isActive('link') ? 'icon-button sm is-active' : 'icon-button sm'} aria-label={t('editor.link', lang)} onClick={toggleLink}>
             <LinkSimple size={13} />
           </button>
           {onAskKira && (
@@ -1459,18 +1999,18 @@ function NodeRichEditor({
                 <button
                   type="button"
                   className={isAskKiraOpen ? 'icon-button sm is-active' : 'icon-button sm'}
-                  aria-label="Hỏi Kira"
+                  aria-label={t('kira.askLabel', lang)}
                   aria-expanded={isAskKiraOpen}
                   onClick={() => setIsAskKiraOpen((open) => !open)}
                 >
                   <Sparkles size={13} />
                 </button>
                 {isAskKiraOpen && (
-                  <div className="slash-menu node-ask-kira-flyout" role="menu" aria-label="Hỏi Kira">
-                    <button type="button" role="menuitem" className="slash-menu-item" onClick={() => runAskKira('explain')}>Giải thích</button>
-                    <button type="button" role="menuitem" className="slash-menu-item" onClick={() => runAskKira('shorten')}>Viết gọn hơn</button>
-                    <button type="button" role="menuitem" className="slash-menu-item" onClick={() => runAskKira('split')}>Tách thành node con</button>
-                    <button type="button" role="menuitem" className="slash-menu-item" onClick={() => runAskKira('ask')}>Hỏi Kira...</button>
+                  <div className="slash-menu node-ask-kira-flyout" role="menu" aria-label={t('kira.askLabel', lang)}>
+                    <button type="button" role="menuitem" className="slash-menu-item" onClick={() => runAskKira('explain')}>{t('editor.askKira.explain', lang)}</button>
+                    <button type="button" role="menuitem" className="slash-menu-item" onClick={() => runAskKira('shorten')}>{t('editor.askKira.shorten', lang)}</button>
+                    <button type="button" role="menuitem" className="slash-menu-item" onClick={() => runAskKira('split')}>{t('editor.askKira.split', lang)}</button>
+                    <button type="button" role="menuitem" className="slash-menu-item" onClick={() => runAskKira('ask')}>{t('editor.askKira.ask', lang)}</button>
                   </div>
                 )}
               </div>
@@ -1488,7 +2028,7 @@ function NodeRichEditor({
         ].filter(Boolean).join(' ')}
       />
       {overlayMode && (
-        <button type="button" className="node-rich-editor-add-block icon-button sm" aria-label="Add block" onClick={insertBlockAtEnd}>
+        <button type="button" className="node-rich-editor-add-block icon-button sm" aria-label={t('editor.addBlock', lang)} onClick={insertBlockAtEnd}>
           <Plus size={13} />
         </button>
       )}
@@ -1817,33 +2357,26 @@ function relationLabel(relation: Relation, lang: Lang) {
   return t(`relation.${relation}`, lang)
 }
 
-const graphScopeLabels: Record<GraphScope, string> = {
-  all: 'All',
-  linked: 'Linked',
-  selection: 'Focus',
+const GRAPH_SCOPES: readonly GraphScope[] = ['all', 'linked', 'selection']
+function graphScopeLabel(scope: GraphScope, lang: Lang): string {
+  return t(`canvas.scope.${scope}`, lang)
 }
 
-const discoveryFilterLabels: Record<DiscoveryFilter, string> = {
-  all: 'All',
-  candidates: 'Candidates',
-  open: 'Open',
+const DISCOVERY_FILTERS: readonly DiscoveryFilter[] = ['all', 'candidates', 'open']
+function discoveryFilterLabel(filter: DiscoveryFilter, lang: Lang): string {
+  return t(`canvas.discoveryFilter.${filter}`, lang)
 }
 
+// Numeric node caps read the same in both languages — no UI_STRINGS entry needed.
 const graphCapLabels: Record<GraphCap, string> = {
   75: '75',
   150: '150',
   300: '300',
 }
 
-const graphOrganizeLabels: Record<GraphOrganizeMode, string> = {
-  manual: 'Manual',
-  mindmap: 'Mindmap (auto)',
-  cluster: 'Cluster by Idea',
-  flow: 'Evidence Flow',
-  timeline: 'Timeline',
-  palette: 'Palette',
-  importance: 'Importance Focus',
-  grid: 'Grid Cleanup',
+const GRAPH_ORGANIZE_MODES: readonly GraphOrganizeMode[] = ['manual', 'mindmap', 'cluster', 'flow', 'timeline', 'palette', 'importance', 'grid']
+function graphOrganizeLabel(mode: GraphOrganizeMode, lang: Lang): string {
+  return t(`canvas.organizeMode.${mode}`, lang)
 }
 
 const projectTemplateDefinitions: Array<{
@@ -1913,10 +2446,9 @@ const aiNodeScopeLabels: Record<AiNodeScope, string> = {
   full_board: 'Full board',
 }
 
-const outlineFilterLabels: Record<OutlineFilter, string> = {
-  all: 'All',
-  strong: 'Strong',
-  weak: 'Needs work',
+const OUTLINE_FILTERS: readonly OutlineFilter[] = ['all', 'strong', 'weak']
+function outlineFilterLabel(filter: OutlineFilter, lang: Lang): string {
+  return t(`outline.filter.${filter}`, lang)
 }
 
 // aiTaskLabels / aiTaskGroups / aiProviderTypeLabels / aiProviderStatusLabels /
@@ -2573,7 +3105,7 @@ function FileWorkspace({
     const timer = window.setTimeout(() => setLibraryStatus(appNotice.text), 0)
     return () => window.clearTimeout(timer)
   }, [appNotice])
-  const [outlineStatus, setOutlineStatus] = useState('Ready')
+  const [outlineStatus, setOutlineStatus] = useState(() => t('status.ready', lang))
   const [slideshowStatus, setSlideshowStatus] = useState('Ready')
   // SlideshowView was handed this text and never drew it, so a PowerPoint
   // export could succeed, fail or be cancelled without the user seeing a word.
@@ -2862,8 +3394,8 @@ function FileWorkspace({
     [ideas, images, latestOutlineDraft, links],
   )
   const projectDiagnostics = useMemo(
-    () => buildProjectDiagnostics(ideas, images, links),
-    [ideas, images, links],
+    () => buildProjectDiagnostics(ideas, images, links, lang),
+    [ideas, images, links, lang],
   )
   const aiTaskRoutes = useMemo(
     () =>
@@ -2937,7 +3469,7 @@ function FileWorkspace({
   async function refreshFoundationModelAvailability() {
     if (!isTauriRuntime()) {
       setLocalModelAvailable(false)
-      setLocalModelStatus('Desktop app required')
+      setLocalModelStatus(t('status.desktopAppRequired', lang))
       setAiProviders((current) =>
         current.map((provider) =>
           provider.id === 'apple-foundation' ? { ...provider, status: 'unavailable' } : provider,
@@ -2958,7 +3490,7 @@ function FileWorkspace({
       )
     } catch {
       setLocalModelAvailable(false)
-      setLocalModelStatus('Unavailable')
+      setLocalModelStatus(t('status.unavailable', lang))
       setAiProviders((current) =>
         current.map((provider) =>
           provider.id === 'apple-foundation' ? { ...provider, status: 'unavailable' } : provider,
@@ -2971,10 +3503,10 @@ function FileWorkspace({
     try {
       const status = await getNativeExtensionInstallStatus()
       setExtensionInstallStatus(status)
-      setAiSettingsStatus('Extension status refreshed')
+      setAiSettingsStatus(t('status.extensionRefreshed', lang))
     } catch (error) {
       setExtensionInstallStatus(defaultExtensionInstallStatus())
-      setAiSettingsStatus(error instanceof Error ? error.message : 'Extension status unavailable')
+      setAiSettingsStatus(error instanceof Error ? error.message : t('status.extensionUnavailable', lang))
     }
   }
 
@@ -3485,7 +4017,7 @@ function FileWorkspace({
     const snapshot = createProjectTemplateSnapshot(templateId, currentAiSettingsSnapshot())
     applyProjectSnapshot(snapshot)
     setProjectPackage(null)
-    setLibraryStatus(`${templateProjectMetadata(templateId).title} loaded`)
+    setLibraryStatus(t('status.templateLoaded', lang, { title: templateProjectMetadata(templateId).title }))
   }
 
   function openWelcomeProject(completeOnboarding = false) {
@@ -3534,7 +4066,7 @@ function FileWorkspace({
       applyProjectSnapshot(snapshot, { historySource: 'defer' })
       setPendingAutoOrganize({ kind: 'ai-accept', changeSetId, itemId })
       setProjectPackage(null)
-      setLibraryStatus(`Kira: ${provider.name} drafted ${draft.nodes.length} nodes`)
+      setLibraryStatus(t('status.kiraDrafted', lang, { provider: provider.name, count: String(draft.nodes.length) }))
       setAiPanelState((current) => {
         const thread: AiThread = { id: threadId, title: snapshot.project.title, createdAt: now, updatedAt: now, anchorNodeIds: [] }
         const run: AiRun = {
@@ -3743,7 +4275,7 @@ function FileWorkspace({
     if (lastAdded) setSelection({ type: 'image', id: lastAdded.id })
     setLibraryStatus(
       skippedCount > 0
-        ? `${addedCount} added · ${skippedCount} duplicate${skippedCount === 1 ? '' : 's'} skipped`
+        ? t('status.addedAndSkipped', lang, { added: String(addedCount), skipped: String(skippedCount) })
         : fallbackStatus,
     )
   }
@@ -3758,7 +4290,7 @@ function FileWorkspace({
       if (now - timestamp > 5000) recentCaptureKeys.delete(key)
     }
     if (recentCaptureKeys.has(duplicateKey) || state.images.some((image) => referenceDuplicateKey(image) === duplicateKey)) {
-      setLibraryStatus('Duplicate browser capture skipped')
+      setLibraryStatus(t('status.duplicateCaptureSkipped', lang))
       return
     }
     recentCaptureKeys.set(duplicateKey, now)
@@ -3805,7 +4337,7 @@ function FileWorkspace({
       return
     }
 
-    appendReferences([reference], '1 browser capture imported')
+    appendReferences([reference], t('status.browserCaptureImported', lang, { count: '1' }))
     if (capture.kind === 'image') void downloadAndAnalyzeCaptureImage(reference.id, reference.title, capture.url)
   }
 
@@ -3833,7 +4365,7 @@ function FileWorkspace({
     if (target) {
       persistedId = attachCaptureToGraphNode(reference, target, { select: false })
     } else {
-      appendReferences([reference], `Attached ${reference.title}`)
+      appendReferences([reference], t('status.attached', lang, { title: reference.title }))
       persistedId = reference.id
     }
     // tags always include capture.kind as one of its entries
@@ -4036,7 +4568,7 @@ function FileWorkspace({
     setSelection({ type: 'idea', id: idea.id })
     setIdeaTitleFocusId(idea.id)
     setActiveView('Canvas')
-    setLibraryStatus(`Created ${idea.title}`)
+    setLibraryStatus(t('status.created', lang, { title: idea.title }))
     return positioned.id
   }
 
@@ -4098,7 +4630,7 @@ function FileWorkspace({
     ])
     if (select) setSelection({ type: 'image', id: positioned.id })
     setActiveView('Canvas')
-    setLibraryStatus(`Attached ${positioned.title}`)
+    setLibraryStatus(t('status.attached', lang, { title: positioned.title }))
     return positioned.id
   }
 
@@ -4109,7 +4641,7 @@ function FileWorkspace({
     const imported = await Promise.all(
       imageFiles.map((file) => createReferenceFromFile(file, claimOpenSlot())),
     )
-    appendReferences(imported, `${imported.length} reference${imported.length === 1 ? '' : 's'} imported`)
+    appendReferences(imported, t('status.referencesImported', lang, { count: String(imported.length) }))
   }
 
   // The caller always overrides whatever position this produces — a drop
@@ -4193,7 +4725,7 @@ function FileWorkspace({
       }),
     )
     setSelection({ type: 'image', id: converted.id })
-    setLibraryStatus(`Attached ${converted.title}`)
+    setLibraryStatus(t('status.attached', lang, { title: converted.title }))
     return converted.id
   }
 
@@ -4216,13 +4748,13 @@ function FileWorkspace({
       pushCanvasHistory()
       moveGraphNode('image', payload.imageId, target.position)
       setSelection({ type: 'image', id: payload.imageId })
-      setLibraryStatus(dropped ? `Moved ${dropped.title}` : 'Moved reference')
+      setLibraryStatus(dropped ? t('status.moved', lang, { title: dropped.title }) : t('status.movedReference', lang))
       return
     }
 
     const created = await createReferenceFromDroppedPayload(payload)
     if (target.kind === 'image') {
-      replaceReferenceWithReference(target.imageId, created, `Replaced reference with ${created.title}`)
+      replaceReferenceWithReference(target.imageId, created, t('status.replacedWith', lang, { title: created.title }))
       return
     }
     if (target.kind === 'placeholder') {
@@ -4254,13 +4786,13 @@ function FileWorkspace({
       ])
     }
     setSelection({ type: 'image', id: positioned.id })
-    setLibraryStatus(`Dropped ${positioned.title}`)
+    setLibraryStatus(t('status.dropped', lang, { title: positioned.title }))
   }
 
   async function replaceReferenceFromFiles(imageId: string, files: FileList | File[]) {
     const file = [...files].find((candidate) => candidate.type.startsWith('image/'))
     if (!file) {
-      setLibraryStatus('Replacement needs an image file')
+      setLibraryStatus(t('status.replacementNeedsImage', lang))
       return
     }
     const current = images.find((candidate) => candidate.id === imageId)
@@ -4268,7 +4800,7 @@ function FileWorkspace({
     // replaceReferenceWithReference keeps the existing node's x/y — this
     // position is discarded, so no open-slot claim needed.
     const replacement = await createReferenceFromFile(file, { x: current.x, y: current.y })
-    replaceReferenceWithReference(imageId, { ...replacement, sourceUrl: replacement.sourceUrl ?? current.sourceUrl }, `Replaced ${current.title}`)
+    replaceReferenceWithReference(imageId, { ...replacement, sourceUrl: replacement.sourceUrl ?? current.sourceUrl }, t('status.replaced', lang, { title: current.title }))
   }
 
   function replaceReferenceFromExistingImage(imageId: string, sourceImageId: string) {
@@ -4296,13 +4828,13 @@ function FileWorkspace({
       ),
     )
     setSelection({ type: 'image', id: imageId })
-    setLibraryStatus(`Replaced ${current.title} with ${source.title}`)
+    setLibraryStatus(t('status.replacedTitleWith', lang, { title: current.title, source: source.title }))
   }
 
   async function attachPlaceholderImageFromFiles(placeholderId: string, files: FileList | File[]) {
     const file = [...files].find((candidate) => candidate.type.startsWith('image/'))
     if (!file) {
-      setLibraryStatus('Placeholder needs an image file')
+      setLibraryStatus(t('status.placeholderNeedsImage', lang))
       return
     }
     const placeholder = placeholders.find((candidate) => candidate.id === placeholderId)
@@ -4342,7 +4874,7 @@ function FileWorkspace({
       }),
     )
     setSelection({ type: 'image', id: converted.id })
-    setLibraryStatus(`Attached ${converted.title}`)
+    setLibraryStatus(t('status.attached', lang, { title: converted.title }))
   }
 
   async function importReferenceFolder() {
@@ -4358,34 +4890,34 @@ function FileWorkspace({
     const imported = await importNativeReferenceFolder(selectedPath)
     if (imported.length === 0) return
 
-    appendReferences(imported, `${imported.length} reference${imported.length === 1 ? '' : 's'} imported`)
+    appendReferences(imported, t('status.referencesImported', lang, { count: String(imported.length) }))
   }
 
   async function importEagleWebItems() {
     if (!isTauriRuntime()) return
 
-    setLibraryStatus('Reading Eagle')
+    setLibraryStatus(t('status.readingEagle', lang))
     try {
       const imported = await importNativeEagleWebItems(100)
-      appendReferences(imported, `${imported.length} Eagle reference${imported.length === 1 ? '' : 's'} imported`)
+      appendReferences(imported, t('status.eagleReferencesImported', lang, { count: String(imported.length) }))
     } catch {
-      setLibraryStatus('Eagle unavailable')
+      setLibraryStatus(t('status.eagleUnavailable', lang))
     }
   }
 
   async function captureScreenReference() {
     if (!isTauriRuntime()) return
 
-    setLibraryStatus('Capturing screen')
+    setLibraryStatus(t('status.capturingScreen', lang))
     try {
       const captured = await captureNativeScreenReference()
       if (!captured) {
-        setLibraryStatus('Capture canceled')
+        setLibraryStatus(t('status.captureCanceled', lang))
         return
       }
-      appendReferences([captured], '1 screen captured')
+      appendReferences([captured], t('status.screenCaptured', lang, { count: '1' }))
     } catch {
-      setLibraryStatus('Capture failed')
+      setLibraryStatus(t('status.captureFailed', lang))
     }
   }
 
@@ -4413,7 +4945,7 @@ function FileWorkspace({
       const references = extensionCaptures.map((capture) => createReferenceFromCapture(capture, claimOpenSlot()))
       appendReferences(
         references,
-        `${extensionCaptures.length} browser capture${extensionCaptures.length === 1 ? '' : 's'} imported`,
+        t('status.browserCapturesImported', lang, { count: String(extensionCaptures.length) }),
       )
       references.forEach((reference, index) => {
         if (extensionCaptures[index].kind === 'image') {
@@ -4428,12 +4960,12 @@ function FileWorkspace({
 
     event.preventDefault()
     const captured = createReferenceFromUrl(url, claimOpenSlot())
-    appendReferences([captured], '1 URL captured')
+    appendReferences([captured], t('status.urlCaptured', lang, { count: '1' }))
   }
 
   async function pasteReferenceFromClipboard() {
     if (!navigator.clipboard?.readText) {
-      setLibraryStatus('Clipboard text is unavailable')
+      setLibraryStatus(t('status.clipboardUnavailable', lang))
       return
     }
 
@@ -4445,7 +4977,7 @@ function FileWorkspace({
       // resolving. Without this catch the rejection was unhandled and the button did nothing —
       // tell the user what happened and point at the manual path: capturePastedReference listens
       // for Cmd+V anywhere outside an input/textarea/select, so pasting onto the canvas still works.
-      setLibraryStatus("Couldn't read clipboard — paste the URL onto the canvas with Cmd+V instead")
+      setLibraryStatus(t('status.clipboardReadFailed', lang))
       return
     }
     const extensionCaptures = parseKiraCapturePayloads(pastedText)
@@ -4453,7 +4985,7 @@ function FileWorkspace({
       const references = extensionCaptures.map((capture) => createReferenceFromCapture(capture, claimOpenSlot()))
       appendReferences(
         references,
-        `${extensionCaptures.length} browser capture${extensionCaptures.length === 1 ? '' : 's'} imported`,
+        t('status.browserCapturesImported', lang, { count: String(extensionCaptures.length) }),
       )
       references.forEach((reference, index) => {
         if (extensionCaptures[index].kind === 'image') {
@@ -4465,11 +4997,11 @@ function FileWorkspace({
 
     const url = parseCaptureUrl(pastedText)
     if (!url) {
-      setLibraryStatus('Clipboard does not contain a URL')
+      setLibraryStatus(t('status.clipboardNoUrl', lang))
       return
     }
 
-    appendReferences([createReferenceFromUrl(url, claimOpenSlot())], '1 URL captured')
+    appendReferences([createReferenceFromUrl(url, claimOpenSlot())], t('status.urlCaptured', lang, { count: '1' }))
   }
 
   function createNodeLink(
@@ -4559,7 +5091,7 @@ function FileWorkspace({
         trigger,
         snapshotJson: JSON.stringify(after),
         fields: diff.fields,
-        summary: diff.summary || nodeVersionTriggerLabel(trigger),
+        summary: diff.summary || nodeVersionTriggerLabel(trigger, lang),
         branchId: versionState.currentBranchId,
         restoredFromId: options.restoredFromId,
         aiGenerated: options.aiGenerated ?? false,
@@ -4638,7 +5170,7 @@ function FileWorkspace({
         setSelection({ type: 'placeholder', id: parsed.id })
       }
     } catch {
-      setLibraryStatus('Node restore failed')
+      setLibraryStatus(t('status.nodeRestoreFailed', lang))
     }
   }
 
@@ -5115,7 +5647,7 @@ function FileWorkspace({
     setAiProviders((current) => [...current, provider])
     setActiveAiProviderId(id)
     if (provider.authMode !== 'local') setSelectedAiProviderId(id)
-    setAiSettingsStatus(`${provider.name} profile added`)
+    setAiSettingsStatus(t('status.profileAdded', lang, { provider: provider.name }))
   }
 
   function deleteAiProvider(providerId: string) {
@@ -5127,7 +5659,7 @@ function FileWorkspace({
       ?? 'openai'
     if (selectedAiProviderId === providerId) setSelectedProviderWithActive(fallbackProviderId)
     if (activeAiProviderId === providerId) setActiveAiProviderId(fallbackProviderId)
-    setAiSettingsStatus(`${provider.name} profile removed`)
+    setAiSettingsStatus(t('status.profileRemoved', lang, { provider: provider.name }))
   }
 
   function toggleAiProviderTask(providerId: string, task: AiTaskKind) {
@@ -5150,14 +5682,14 @@ function FileWorkspace({
   function finishOnboarding() {
     writeOnboardingCompleted(true)
     setIsOnboardingOpen(false)
-    setAiSettingsStatus('Onboarding completed')
+    setAiSettingsStatus(t('status.onboardingCompleted', lang))
   }
 
   function resetOnboarding() {
     writeOnboardingCompleted(false)
     setIsSettingsOpen(true)
     setIsOnboardingOpen(true)
-    setAiSettingsStatus('Onboarding reset')
+    setAiSettingsStatus(t('status.onboardingReset', lang))
   }
 
   // Settings has no route of its own: the dialog picks its tab from
@@ -5199,7 +5731,7 @@ function FileWorkspace({
     try {
       if (!navigator.clipboard?.writeText) throw new Error('Clipboard API unavailable')
       await navigator.clipboard.writeText(target.path)
-      setAiSettingsStatus(`${target.title}: install path copied`)
+      setAiSettingsStatus(t('status.installPathCopied', lang, { title: target.title }))
     } catch {
       setAiSettingsStatus(`${target.title}: ${target.path}`)
     }
@@ -5215,7 +5747,7 @@ function FileWorkspace({
     try {
       if (!navigator.clipboard?.writeText) throw new Error('Clipboard API unavailable')
       await navigator.clipboard.writeText(path)
-      setAiSettingsStatus('Chrome install folder path copied')
+      setAiSettingsStatus(t('status.chromePathCopied', lang))
     } catch {
       // Permission-denied clipboard writes throw rather than resolve — show
       // the path directly rather than leaving the action looking like it did
@@ -5227,7 +5759,7 @@ function FileWorkspace({
 
   async function saveAiProviderSecret(providerId: string, secret: string) {
     if (!secret.trim()) {
-      setAiSettingsStatus('Secret is empty')
+      setAiSettingsStatus(t('status.secretEmpty', lang))
       return
     }
     try {
@@ -5239,9 +5771,9 @@ function FileWorkspace({
             : provider,
         ),
       )
-      setAiSettingsStatus('Secret saved to macOS Keychain')
+      setAiSettingsStatus(t('status.secretSaved', lang))
     } catch (error) {
-      setAiSettingsStatus(error instanceof Error ? error.message : 'Secret save failed')
+      setAiSettingsStatus(error instanceof Error ? error.message : t('status.secretSaveFailed', lang))
     }
   }
 
@@ -5253,9 +5785,9 @@ function FileWorkspace({
           provider.id === providerId ? { ...provider, secretRef: undefined, status: 'key_missing' } : provider,
         ),
       )
-      setAiSettingsStatus('Secret deleted')
+      setAiSettingsStatus(t('status.secretDeleted', lang))
     } catch (error) {
-      setAiSettingsStatus(error instanceof Error ? error.message : 'Secret delete failed')
+      setAiSettingsStatus(error instanceof Error ? error.message : t('status.secretDeleteFailed', lang))
     }
   }
 
@@ -5279,7 +5811,7 @@ function FileWorkspace({
         ),
       )
     } catch (error) {
-      setAiSettingsStatus(error instanceof Error ? error.message : 'Provider test failed')
+      setAiSettingsStatus(error instanceof Error ? error.message : t('status.providerTestFailed', lang))
     }
   }
 
@@ -5354,7 +5886,7 @@ function FileWorkspace({
           : `${provider.name}: ${result.status}`,
       )
     } catch (error) {
-      setAiSettingsStatus(error instanceof Error ? error.message : 'Model listing failed')
+      setAiSettingsStatus(error instanceof Error ? error.message : t('status.modelListingFailed', lang))
     }
   }
 
@@ -5407,12 +5939,12 @@ function FileWorkspace({
 
     const image = images.find((candidate) => candidate.id === imageId)
     if (!image?.thumb.startsWith('data:image/')) {
-      setOcrStatusByImageId((current) => ({ ...current, [imageId]: 'OCR unavailable for this reference' }))
+      setOcrStatusByImageId((current) => ({ ...current, [imageId]: 'ocr:unavailable' }))
       return
     }
 
     setOcrRunningImageId(imageId)
-    setOcrStatusByImageId((current) => ({ ...current, [imageId]: 'Reading text' }))
+    setOcrStatusByImageId((current) => ({ ...current, [imageId]: 'ocr:reading' }))
 
     const applySuggestions = (labels: string[], source: string, confidence: number) => {
       setImages((current) =>
@@ -5425,7 +5957,7 @@ function FileWorkspace({
           return { ...candidate, suggestions }
         }),
       )
-      setOcrStatusByImageId((current) => ({ ...current, [imageId]: `${labels.length} suggestion${labels.length === 1 ? '' : 's'}` }))
+      setOcrStatusByImageId((current) => ({ ...current, [imageId]: aiTagSuggestionsCode('ocr', labels.length) }))
     }
 
     // The on-device Apple Vision OCR call — kept as its own step so a remote
@@ -5435,7 +5967,7 @@ function FileWorkspace({
     const runLocalFallback = async () => {
       const result = await runNativeAppleVisionOcr(image.thumb)
       if (!result || result.suggestions.length === 0) {
-        setOcrStatusByImageId((current) => ({ ...current, [imageId]: 'No text found' }))
+        setOcrStatusByImageId((current) => ({ ...current, [imageId]: 'ocr:noText' }))
         return
       }
       applySuggestions(result.suggestions, 'ocr', 0.72)
@@ -5467,7 +5999,7 @@ function FileWorkspace({
         await runLocalFallback()
       }
     } catch {
-      setOcrStatusByImageId((current) => ({ ...current, [imageId]: 'OCR failed' }))
+      setOcrStatusByImageId((current) => ({ ...current, [imageId]: 'ocr:failed' }))
     } finally {
       setOcrRunningImageId(null)
     }
@@ -5480,7 +6012,7 @@ function FileWorkspace({
     if (!image) return
 
     setModelRunningImageId(imageId)
-    setModelStatusByImageId((current) => ({ ...current, [imageId]: 'Refining tags' }))
+    setModelStatusByImageId((current) => ({ ...current, [imageId]: 'tags:refining' }))
 
     const applySuggestions = (labels: string[], source: string, confidence: number) => {
       setImages((current) =>
@@ -5493,7 +6025,7 @@ function FileWorkspace({
           return { ...candidate, suggestions }
         }),
       )
-      setModelStatusByImageId((current) => ({ ...current, [imageId]: `${labels.length} suggestion${labels.length === 1 ? '' : 's'}` }))
+      setModelStatusByImageId((current) => ({ ...current, [imageId]: aiTagSuggestionsCode('tags', labels.length) }))
     }
 
     // The Apple Foundation Model call — kept as its own step so a remote
@@ -5504,11 +6036,11 @@ function FileWorkspace({
       const result = await normalizeNativeTagsWithFoundationModel(referenceModelContext(image))
       if (!result.available) {
         setLocalModelAvailable(false)
-        setModelStatusByImageId((current) => ({ ...current, [imageId]: 'Local model unavailable' }))
+        setModelStatusByImageId((current) => ({ ...current, [imageId]: 'tags:localUnavailable' }))
         return
       }
       if (result.suggestions.length === 0) {
-        setModelStatusByImageId((current) => ({ ...current, [imageId]: 'No new suggestions' }))
+        setModelStatusByImageId((current) => ({ ...current, [imageId]: 'tags:noNew' }))
         return
       }
       applySuggestions(result.suggestions, 'model', 0.82)
@@ -5542,7 +6074,7 @@ function FileWorkspace({
         await runLocalFallback()
       }
     } catch {
-      setModelStatusByImageId((current) => ({ ...current, [imageId]: 'Refine failed' }))
+      setModelStatusByImageId((current) => ({ ...current, [imageId]: 'tags:failed' }))
     } finally {
       setModelRunningImageId(null)
     }
@@ -6081,10 +6613,10 @@ function FileWorkspace({
       const result = await trackAi(t('ai.status.writing', lang), () => generateNativeAiText(provider, prompt), t('ai.status.newIdea', lang))
       draft = parseBoardDraft(result.content)
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'AI generation failed'
+      const message = error instanceof Error ? error.message : t('status.aiGenerationFailed', lang)
       if (provider.type === 'codex' && isCodexLoggedOutError(message)) {
         focusProviderSetup(provider.id)
-        setAiSettingsStatus('Sign in to Codex (ChatGPT) to run this AI task, then try again.')
+        setAiSettingsStatus(t('status.signInToCodex', lang))
         throw new Error('Sign in to Codex to continue')
       }
       throw new Error(message)
@@ -6154,7 +6686,7 @@ function FileWorkspace({
       const result = aiPanelProposeNodesBatch(withThread, changeSetId, item)
       return result.ok ? result.state : withThread
     })
-    setLibraryStatus(`Kira: proposed ${batchNodes.length} sub-ideas for "${sourceNode.title}" — review in Cần bạn`)
+    setLibraryStatus(t('status.kiraProposedSubIdeas', lang, { count: String(batchNodes.length), title: sourceNode.title, needsYou: t('kira.panel.tabNeedsYou', lang) }))
   }
 
   async function createAiNode(request: AiNodeRequest) {
@@ -6210,14 +6742,14 @@ function FileWorkspace({
         generatedBody = result.content.trim()
         generationStatus = `${provider.name}: ${result.status}`
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'AI generation failed'
+        const message = error instanceof Error ? error.message : t('status.aiGenerationFailed', lang)
         if (provider.type === 'codex' && isCodexLoggedOutError(message)) {
           // Codex requires a ChatGPT sign-in. Surface an actionable prompt and
           // jump the user to the Codex provider in Settings to sign in, rather
           // than burying the raw "Not signed in" error in the node body.
-          generationStatus = `${provider.name}: sign in to Codex in Settings to continue`
+          generationStatus = t('status.signInToCodexInSettings', lang, { provider: provider.name })
           focusProviderSetup(provider.id)
-          setAiSettingsStatus('Sign in to Codex (ChatGPT) to run this AI task, then try again.')
+          setAiSettingsStatus(t('status.signInToCodex', lang))
         } else {
           generationStatus = message
         }
@@ -6231,7 +6763,7 @@ function FileWorkspace({
     // "Generated draft fallback" note on the board, which read as AI output.
     // The caller (the dock) shows this error instead.
     if (!generatedBody) throw new Error(provider ? generationStatus : t('zero.error.noAi', lang))
-    setLibraryStatus(`Kira: ${generationStatus}`)
+    setLibraryStatus(t('status.kiraPrefixed', lang, { status: generationStatus }))
     const body = generatedBody
     const timestamp = nowIso()
     const anchor = sourceNode ?? baseNodes[0] ?? { x: 50, y: 50 }
@@ -6344,7 +6876,7 @@ function FileWorkspace({
         modelOverride: null,
       })
     } catch (error) {
-      setLibraryStatus(error instanceof Error ? error.message : 'Kira could not complete that.')
+      setLibraryStatus(error instanceof Error ? error.message : t('status.kiraCouldNotComplete', lang))
     }
   }
 
@@ -6537,7 +7069,7 @@ function FileWorkspace({
           changeSets: [...current.changeSets, changeSet],
         }
       })
-      setLibraryStatus(`Kira: ${provider!.name}: ${route!.reason} — waiting in Cần bạn`)
+      setLibraryStatus(t('status.kiraWaitingForYou', lang, { provider: provider!.name, reason: route!.reason, needsYou: t('kira.panel.tabNeedsYou', lang) }))
       return
     }
 
@@ -6610,7 +7142,7 @@ function FileWorkspace({
     }
 
     setSelectedReferenceIds(new Set([imageId, ...similarIds]))
-    setLibraryStatus(`${similarIds.length} similar reference${similarIds.length === 1 ? '' : 's'} selected`)
+    setLibraryStatus(t('status.similarReferencesSelected', lang, { count: String(similarIds.length) }))
   }
 
   // Returns an error for the import dialog to show, or null once the diagram
@@ -6700,8 +7232,8 @@ function FileWorkspace({
     setSelection({ type: 'diagram', id: diagram.id })
     setLibraryStatus(
       importedIdeas.length > 0
-        ? `${importedIdeas.length} diagram idea${importedIdeas.length === 1 ? '' : 's'} and ${importedLinks.length} link${importedLinks.length === 1 ? '' : 's'} imported`
-        : `${title} added`,
+        ? t('status.diagramImported', lang, { ideas: String(importedIdeas.length), links: String(importedLinks.length) })
+        : t('status.titleAdded', lang, { title }),
     )
     return null
   }
@@ -6827,7 +7359,7 @@ function FileWorkspace({
     setPendingDelete({
       type: 'link',
       id: link.id,
-      title: `${source?.title ?? 'Source'} -> ${target?.title ?? 'Target'}`,
+      title: `${source?.title ?? t('link.sourceFallback', lang)} -> ${target?.title ?? t('link.targetFallback', lang)}`,
     })
   }
 
@@ -6972,7 +7504,7 @@ function FileWorkspace({
     // the base and the fallback if no provider is routed or generation fails.
     const draft = createOutlineDraft(ideas, images, links)
     setOutlineDrafts([draft])
-    setOutlineStatus('Draft rebuilt')
+    setOutlineStatus(t('status.draftRebuilt', lang))
     setActiveView('Outline')
 
     if (draft.sections.length === 0) return
@@ -7007,7 +7539,7 @@ function FileWorkspace({
               : existing,
           ),
         )
-        setOutlineStatus(`Draft rebuilt · ${provider.name}`)
+        setOutlineStatus(t('status.draftRebuiltWithProvider', lang, { provider: provider.name }))
       } catch {
         // Keeps the locally-built template summaries already shown.
       }
@@ -7022,15 +7554,15 @@ function FileWorkspace({
     if (isTauriRuntime()) {
       try {
         const exportedPath = await exportNativeOutlineMarkdown(markdown, projectPackage?.path)
-        setOutlineStatus(exportedPath ? 'Exported Markdown' : 'Export canceled')
+        setOutlineStatus(exportedPath ? t('status.exportedMarkdown', lang) : t('status.exportCanceled', lang))
       } catch {
-        setOutlineStatus('Export failed')
+        setOutlineStatus(t('status.exportFailed', lang))
       }
       return
     }
 
     downloadTextFile(markdown, `${safeDownloadName(draft.title || 'outline')}.md`, 'text/markdown')
-    setOutlineStatus('Markdown downloaded')
+    setOutlineStatus(t('status.markdownDownloaded', lang))
   }
 
   async function exportOutlineHtml() {
@@ -7039,15 +7571,15 @@ function FileWorkspace({
     if (isTauriRuntime()) {
       try {
         const exportedPath = await exportNativeOutlineHtml(html, projectPackage?.path)
-        setOutlineStatus(exportedPath ? 'Exported HTML' : 'Export canceled')
+        setOutlineStatus(exportedPath ? t('status.exportedHtml', lang) : t('status.exportCanceled', lang))
       } catch {
-        setOutlineStatus('Export failed')
+        setOutlineStatus(t('status.exportFailed', lang))
       }
       return
     }
 
     downloadTextFile(html, `${safeDownloadName(draft.title || 'outline')}.html`, 'text/html')
-    setOutlineStatus('HTML downloaded')
+    setOutlineStatus(t('status.htmlDownloaded', lang))
   }
 
   async function exportContactSheetHtml() {
@@ -7058,15 +7590,15 @@ function FileWorkspace({
     if (isTauriRuntime()) {
       try {
         const exportedPath = await exportNativeContactSheetHtml(html, projectPackage?.path)
-        setLibraryStatus(exportedPath ? 'Contact sheet exported' : 'Export canceled')
+        setLibraryStatus(exportedPath ? t('status.contactSheetExported', lang) : t('status.exportCanceled', lang))
       } catch {
-        setLibraryStatus('Export failed')
+        setLibraryStatus(t('status.exportFailed', lang))
       }
       return
     }
 
     downloadTextFile(html, `${safeDownloadName(selectedTag ? `${selectedTag}-references` : 'references')}.html`, 'text/html')
-    setLibraryStatus('Contact sheet downloaded')
+    setLibraryStatus(t('status.contactSheetDownloaded', lang))
   }
 
   async function exportSlideshowHtml(layoutMode: SlideLayoutMode = 'auto') {
@@ -7079,15 +7611,15 @@ function FileWorkspace({
     if (isTauriRuntime()) {
       try {
         const exportedPath = await exportNativeSlideshowHtml(html, projectPackage?.path)
-        setSlideshowStatus(exportedPath ? 'Slides exported' : 'Export canceled')
+        setSlideshowStatus(exportedPath ? t('status.slidesExported', lang) : t('status.exportCanceled', lang))
       } catch {
-        setSlideshowStatus('Export failed')
+        setSlideshowStatus(t('status.exportFailed', lang))
       }
       return
     }
 
     downloadTextFile(html, 'kira-slides.html', 'text/html')
-    setSlideshowStatus('Slides downloaded')
+    setSlideshowStatus(t('status.slidesDownloaded', lang))
   }
 
   function buildExportSlides(layoutMode: SlideLayoutMode) {
@@ -7102,7 +7634,7 @@ function FileWorkspace({
   // that chain on the file (Google Slides, Canva) can tell "no file" from
   // "file ready". Returns what happened to the file.
   async function writeSlideshowPptx(layoutMode: SlideLayoutMode): Promise<{ result: 'exported' | 'downloaded' | 'canceled'; missingImages: number }> {
-    setSlideshowStatus('Building PowerPoint…')
+    setSlideshowStatus(t('status.buildingPowerpoint', lang))
     const { slides, deckMeta, title } = buildExportSlides(layoutMode)
     const { prs, missingImages } = await slidesToPptx(slides, deckMeta, title)
     const fileStem = safeDownloadName(title) || 'kira-slides'
@@ -7118,18 +7650,18 @@ function FileWorkspace({
   function pptxExportFailureStatus(error: unknown) {
     console.error('PPTX export failed', error)
     const reason = error instanceof Error && error.message ? `: ${error.message}` : ''
-    return `PowerPoint export failed${reason}`
+    return t('status.powerpointExportFailed', lang, { reason })
   }
 
   function pptxMissingImagesNote(missingImages: number) {
-    return missingImages > 0 ? ` (${missingImages} ${missingImages === 1 ? 'image' : 'images'} could not be included)` : ''
+    return missingImages > 0 ? t('status.missingImagesNote', lang, { count: String(missingImages) }) : ''
   }
 
   async function exportSlideshowPptx(layoutMode: SlideLayoutMode = 'auto') {
     try {
       const { result, missingImages } = await writeSlideshowPptx(layoutMode)
-      if (result === 'canceled') setSlideshowStatus('Export canceled')
-      else setSlideshowStatus(`${result === 'exported' ? 'PowerPoint exported' : 'PowerPoint downloaded'}${pptxMissingImagesNote(missingImages)}`)
+      if (result === 'canceled') setSlideshowStatus(t('status.exportCanceled', lang))
+      else setSlideshowStatus(`${result === 'exported' ? t('status.powerpointExported', lang) : t('status.powerpointDownloaded', lang)}${pptxMissingImagesNote(missingImages)}`)
     } catch (error) {
       setSlideshowStatus(pptxExportFailureStatus(error))
     }
@@ -7151,11 +7683,11 @@ function FileWorkspace({
           /* user can print manually */
         }
       }, 700)
-      setSlideshowStatus('Print dialog opened. Choose “Save as PDF”.')
+      setSlideshowStatus(t('status.printDialogOpened', lang))
       return
     }
     downloadTextFile(html, `${safeDownloadName(title) || 'kira-slides'}.html`, 'text/html')
-    setSlideshowStatus('Saved HTML. Open it and print to PDF.')
+    setSlideshowStatus(t('status.savedHtmlForPdf', lang))
   }
 
   // The tab is already open by the time the file exists, so the status has to
@@ -7164,23 +7696,23 @@ function FileWorkspace({
     try {
       const { result, missingImages } = await writeSlideshowPptx(layoutMode)
       if (result === 'canceled') {
-        setSlideshowStatus('Export canceled, so there is no .pptx to import')
+        setSlideshowStatus(t('status.exportCanceledNoImport', lang))
         return
       }
-      setSlideshowStatus(`PPTX ready${pptxMissingImagesNote(missingImages)}. ${importHint}`)
+      setSlideshowStatus(`${t('status.pptxReady', lang)}${pptxMissingImagesNote(missingImages)}. ${importHint}`)
     } catch (error) {
-      setSlideshowStatus(`${pptxExportFailureStatus(error)}. There is no .pptx to import`)
+      setSlideshowStatus(`${pptxExportFailureStatus(error)}. ${t('status.noImportFile', lang)}`)
     }
   }
 
   async function exportSlidesToGoogleSlides(layoutMode: SlideLayoutMode = 'auto') {
     window.open('https://docs.google.com/presentation/u/0/create', '_blank', 'noopener,noreferrer')
-    await exportPptxForImport(layoutMode, 'In Google Slides use File ▸ Import slides.')
+    await exportPptxForImport(layoutMode, t('status.importHintGoogleSlides', lang))
   }
 
   async function exportSlidesToCanva(layoutMode: SlideLayoutMode = 'auto') {
     window.open('https://www.canva.com/design?create&type=Presentation', '_blank', 'noopener,noreferrer')
-    await exportPptxForImport(layoutMode, 'In Canva use Upload ▸ your .pptx file.')
+    await exportPptxForImport(layoutMode, t('status.importHintCanva', lang))
   }
 
   function toggleReferenceSelection(imageId: string) {
@@ -7253,11 +7785,11 @@ function FileWorkspace({
       versionState: nextVersionState,
       versionHistory: nextVersionHistory,
     }))
-    setLibraryStatus(trigger === 'pre_present' ? 'Pre-presentation checkpoint saved' : 'Version saved')
+    setLibraryStatus(trigger === 'pre_present' ? t('status.checkpointSaved', lang) : t('status.versionSaved', lang))
     return record
   }
 
-  function saveAsNewVersion(label = `Version ${versionHistory.length + 1}`) {
+  function saveAsNewVersion(label = t('version.defaultLabel', lang, { number: String(versionHistory.length + 1) })) {
     saveVersionCheckpoint(label, 'manual')
   }
 
@@ -7267,7 +7799,7 @@ function FileWorkspace({
     try {
       const parsed = JSON.parse(record.snapshotJson)
       if (!isProjectSnapshot(parsed)) {
-        setLibraryStatus(`Restore failed: "${record.label}" is not a valid project`)
+        setLibraryStatus(t('status.restoreFailedInvalid', lang, { label: record.label }))
         return
       }
       const restoredSnapshot: ProjectSnapshot = {
@@ -7276,7 +7808,7 @@ function FileWorkspace({
       }
       const restoreRecord: ProjectVersionRecord = {
         id: `version-${Date.now()}-restore`,
-        label: `Restore: ${record.label}`,
+        label: t('version.restoreLabel', lang, { label: record.label }),
         createdAt: nowIso(),
         trigger: 'restore',
         branchId: record.branchId ?? versionState.currentBranchId,
@@ -7291,10 +7823,10 @@ function FileWorkspace({
         versionState: nextVersionState,
         versionHistory: nextVersionHistory,
       })
-      setLibraryStatus(`Restored ${record.label}`)
+      setLibraryStatus(t('status.restored', lang, { label: record.label }))
       setIsVersionHistoryOpen(false)
     } catch {
-      setLibraryStatus('Version restore failed')
+      setLibraryStatus(t('status.versionRestoreFailed', lang))
     }
   }
 
@@ -7315,21 +7847,21 @@ function FileWorkspace({
     // canvas becomes this branch's starting point.
     if (!branch.headVersionId) {
       setVersionState(nextVersionState)
-      setLibraryStatus(`Branch: ${branch.name}`)
+      setLibraryStatus(t('status.branch', lang, { name: branch.name }))
       return true
     }
 
     const headVersion = versionHistory.find((candidate) => candidate.id === branch.headVersionId)
     if (!headVersion) {
       // History keeps only the newest versions, so an old branch's head can be gone.
-      setLibraryStatus(`Branch checkout failed: ${branch.name} (its saved version is no longer in history)`)
+      setLibraryStatus(t('status.branchCheckoutFailedMissing', lang, { name: branch.name }))
       return false
     }
 
     try {
       const parsed = JSON.parse(headVersion.snapshotJson)
       if (!isProjectSnapshot(parsed)) {
-        setLibraryStatus(`Branch checkout failed: ${branch.name} (its saved version is not a valid project)`)
+        setLibraryStatus(t('status.branchCheckoutFailedInvalid', lang, { name: branch.name }))
         return false
       }
       applyProjectSnapshot({
@@ -7337,10 +7869,10 @@ function FileWorkspace({
         versionState: nextVersionState,
         versionHistory,
       })
-      setLibraryStatus(`Branch: ${branch.name}`)
+      setLibraryStatus(t('status.branch', lang, { name: branch.name }))
       return true
     } catch {
-      setLibraryStatus(`Branch checkout failed: ${branch.name}`)
+      setLibraryStatus(t('status.branchCheckoutFailed', lang, { name: branch.name }))
       return false
     }
   }
@@ -7365,7 +7897,7 @@ function FileWorkspace({
         },
       ],
     }))
-    setLibraryStatus(`Created branch ${branchName}`)
+    setLibraryStatus(t('status.branchCreated', lang, { name: branchName }))
   }
 
   useEffect(() => {
@@ -7387,9 +7919,9 @@ function FileWorkspace({
         window.localStorage.setItem(storageKey, projectHash)
         setProjectPackage(savedPackage)
         setLastSavedHash(projectHash)
-        setLibraryStatus('Project saved')
+        setLibraryStatus(t('status.projectSaved', lang))
       } catch (error) {
-        setLibraryStatus(error instanceof Error ? `Save failed: ${error.message}` : 'Save failed')
+        setLibraryStatus(error instanceof Error ? t('status.saveFailedWithReason', lang, { reason: error.message }) : t('status.saveFailed', lang))
       }
       return
     }
@@ -7416,9 +7948,9 @@ function FileWorkspace({
       window.localStorage.setItem(storageKey, projectHash)
       setProjectPackage(savedPackage)
       setLastSavedHash(projectHash)
-      setLibraryStatus('Project saved')
+      setLibraryStatus(t('status.projectSaved', lang))
     } catch (error) {
-      setLibraryStatus(error instanceof Error ? `Save failed: ${error.message}` : 'Save failed')
+      setLibraryStatus(error instanceof Error ? t('status.saveFailedWithReason', lang, { reason: error.message }) : t('status.saveFailed', lang))
     }
   }
 
@@ -7445,17 +7977,17 @@ function FileWorkspace({
       try {
         parsed = JSON.parse(String(reader.result))
       } catch {
-        setLibraryStatus(`Import failed: "${file.name}" is not valid JSON`)
+        setLibraryStatus(t('status.importFailedInvalidJson', lang, { name: file.name }))
         return
       }
       if (!isProjectSnapshot(parsed)) {
-        setLibraryStatus(`Import failed: "${file.name}" is not a KIRA project, or was saved by an unsupported version`)
+        setLibraryStatus(t('status.importFailedInvalidProject', lang, { name: file.name }))
         return
       }
       applyProjectSnapshot(parsed)
-      setLibraryStatus(`Imported ${file.name}`)
+      setLibraryStatus(t('status.imported', lang, { name: file.name }))
     }
-    reader.onerror = () => setLibraryStatus(`Import failed: could not read "${file.name}"`)
+    reader.onerror = () => setLibraryStatus(t('status.importFailedCouldNotRead', lang, { name: file.name }))
     reader.readAsText(file)
   }
 
@@ -7592,12 +8124,12 @@ function FileWorkspace({
           : candidate),
       }))
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'AI generation failed'
+      const message = error instanceof Error ? error.message : t('status.aiGenerationFailed', lang)
       let friendly = message
       if (routedProvider.type === 'codex' && isCodexLoggedOutError(message)) {
         friendly = `${routedProvider.name}: sign in to Codex in Settings to continue`
         focusProviderSetup(routedProvider.id)
-        setAiSettingsStatus('Sign in to Codex (ChatGPT) to run this AI task, then try again.')
+        setAiSettingsStatus(t('status.signInToCodex', lang))
       }
       setAiPanelState((current) => ({
         ...current,
@@ -7778,7 +8310,7 @@ function FileWorkspace({
           isSettingsOpen={isSettingsOpen}
           isTauriRuntime={isTauriRuntime()}
           libraryPanelMode={libraryPanelMode}
-          saveLabel={projectHash === lastSavedHash ? 'Saved' : 'Save'}
+          saveLabel={projectHash === lastSavedHash ? t('workspace.saved', lang) : t('workspace.save', lang)}
           setActiveView={setActiveView}
           viewLabels={{
             Canvas: t('view.canvas', lang),
@@ -7786,6 +8318,7 @@ function FileWorkspace({
             Slides: t('view.slides', lang),
             Outline: t('view.outline', lang),
           }}
+          t={(key, vars) => t(key, lang, vars)}
           onImportProject={importProject}
           onNewProject={newProject}
           onOpenProject={openProject}
@@ -7911,6 +8444,7 @@ function FileWorkspace({
                   setSelection({ type: 'image', id })
                   setActiveView('Canvas')
                 }}
+                lang={lang}
               />
             ) : activeView === '3D' ? (
               <Graph3DView
@@ -7922,6 +8456,7 @@ function FileWorkspace({
                 links={links}
                 selected={selection}
                 onSelect={setSelection}
+                lang={lang}
               />
             ) : activeView === 'Slides' ? (
               <SlideshowView
@@ -7940,6 +8475,7 @@ function FileWorkspace({
                 onExportGoogleSlides={exportSlidesToGoogleSlides}
                 onExportCanva={exportSlidesToCanva}
                 onSelect={setSelection}
+                lang={lang}
               />
             ) : (
               <GraphCanvas
@@ -8136,6 +8672,7 @@ function FileWorkspace({
             railIconMode={railIconMode}
             setRailIconMode={setRailIconMode}
             T={T}
+            t={(key, vars) => t(key, lang, vars)}
             onActiveProviderChange={setActiveAiProviderId}
             onProviderAdd={addAiProvider}
             onProviderChange={updateAiProvider}
@@ -8179,15 +8716,15 @@ function FileWorkspace({
             {pendingQuitTitles ? (
               <Dialog aria-labelledby="close-file-dialog-title" className="confirm-dialog" role="alertdialog">
                 <div>
-                  <h2 id="close-file-dialog-title">Quit KIRA?</h2>
-                  <p>{quitDialogBody(pendingQuitTitles)}</p>
+                  <h2 id="close-file-dialog-title">{t('app.quit.title', lang)}</h2>
+                  <p>{quitDialogBody(pendingQuitTitles, lang)}</p>
                 </div>
                 <div className="dialog-actions">
                   <Button color="secondary" size="sm" onPress={onCancelQuit}>
-                    Cancel
+                    {t('common.cancel', lang)}
                   </Button>
                   <Button color="secondary-destructive" size="sm" onPress={onConfirmQuit}>
-                    Quit without saving
+                    {t('app.quit.withoutSaving', lang)}
                   </Button>
                 </div>
               </Dialog>
@@ -8195,15 +8732,15 @@ function FileWorkspace({
               pendingCloseFile && (
                 <Dialog aria-labelledby="close-file-dialog-title" className="confirm-dialog" role="alertdialog">
                   <div>
-                    <h2 id="close-file-dialog-title">Close {pendingCloseFile.title}?</h2>
-                    <p>This file has unsaved changes. Closing the tab discards them.</p>
+                    <h2 id="close-file-dialog-title">{t('app.closeFile.title', lang, { title: pendingCloseFile.title })}</h2>
+                    <p>{t('app.closeFile.body', lang)}</p>
                   </div>
                   <div className="dialog-actions">
                     <Button color="secondary" size="sm" onPress={onCancelCloseFile}>
-                      Cancel
+                      {t('common.cancel', lang)}
                     </Button>
                     <Button color="secondary-destructive" size="sm" onPress={() => onConfirmCloseFile(pendingCloseFile.id)}>
-                      Close without saving
+                      {t('app.closeFile.withoutSaving', lang)}
                     </Button>
                   </div>
                 </Dialog>
@@ -8216,11 +8753,11 @@ function FileWorkspace({
   )
 }
 
-function quitDialogBody(titles: string[]) {
+function quitDialogBody(titles: string[], lang: Lang) {
   const shown = titles.slice(0, 3).map((title) => `"${title}"`).join(', ')
-  const more = titles.length > 3 ? ` and ${titles.length - 3} more` : ''
-  const noun = titles.length === 1 ? 'A file has' : 'These files have'
-  return `${noun} unsaved changes: ${shown}${more}. Quitting discards them.`
+  const more = titles.length > 3 ? t('app.quit.more', lang, { count: String(titles.length - 3) }) : ''
+  const key = titles.length === 1 ? 'app.quit.body.single' : 'app.quit.body.multiple'
+  return t(key, lang, { shown: shown + more })
 }
 
 type OpenFile = {
@@ -8566,7 +9103,7 @@ function App() {
   const tabBar = () => (
     <nav
       className="file-tab-bar"
-      aria-label="Open files"
+      aria-label={t('app.openFiles', lang)}
       data-tauri-drag-region
       onDoubleClick={toggleWindowMaximizeFromChrome}
       onPointerDown={startWindowDrag}
@@ -8636,7 +9173,7 @@ function App() {
           </button>
         ))}
       </div>
-      <button type="button" className="file-tab-add" aria-label="New file" title="New file" onClick={() => void requestNewFile()}>
+      <button type="button" className="file-tab-add" aria-label={t('app.newFile', lang)} title={t('app.newFile', lang)} onClick={() => void requestNewFile()}>
         <Plus size={13} />
       </button>
     </nav>
@@ -8646,7 +9183,7 @@ function App() {
     <>
       <KiraGradientDefs />
       {showSplash && (
-        <div className="app-splash" role="status" aria-label="Opening KIRA">
+        <div className="app-splash" role="status" aria-label={t('app.openingKira', lang)}>
           <div className="app-splash-symbol">
             <img src="/kira-symbol.svg" alt="" />
           </div>
@@ -8804,8 +9341,8 @@ function ProjectSettingsPopover({
           selectedKey={project.kind}
           onSelectionChange={(key) => onProjectMetadataChange({ kind: String(key) as ProjectKind })}
           items={[
-            { id: 'moodboard', label: 'Moodboard' },
-            { id: 'ideaboard', label: 'Ideaboard' },
+            { id: 'moodboard', label: t('inspector.kind.moodboard', lang) },
+            { id: 'ideaboard', label: t('inspector.kind.ideaboard', lang) },
           ]}
         >
           {(item) => <Select.Item key={item.id} id={item.id}>{item.label}</Select.Item>}
@@ -8833,7 +9370,7 @@ function ProjectSettingsPopover({
           <div className="project-color-editor-content">
             {SHOW_COLOR_MODE_TOGGLE && (
               <ButtonGroup
-                aria-label="Color mode"
+                aria-label={t('app.colorMode', lang)}
                 size="sm"
                 selectedKeys={new Set([appearance.colorMode])}
                 onSelectionChange={(keys) => {
@@ -8841,12 +9378,12 @@ function ProjectSettingsPopover({
                   if (next === 'dark' || next === 'light') onProjectAppearanceChange({ colorMode: next })
                 }}
               >
-                <ButtonGroupItem id="dark">Dark</ButtonGroupItem>
-                <ButtonGroupItem id="light">Light</ButtonGroupItem>
+                <ButtonGroupItem id="dark">{t('app.colorMode.dark', lang)}</ButtonGroupItem>
+                <ButtonGroupItem id="light">{t('app.colorMode.light', lang)}</ButtonGroupItem>
               </ButtonGroup>
             )}
             <ButtonGroup
-              aria-label="Accent colors"
+              aria-label={t('app.accentColors', lang)}
               size="sm"
               selectedKeys={new Set([appearance.accentPreset])}
               onSelectionChange={(keys) => {
@@ -8861,7 +9398,7 @@ function ProjectSettingsPopover({
                   id={preset.id}
                 >
                   <i style={{ background: preset.color }} />
-                  <span>{preset.label}</span>
+                  <span>{t(`app.accentPreset.${preset.id}`, lang)}</span>
                 </ButtonGroupItem>
               ))}
             </ButtonGroup>
@@ -8872,15 +9409,15 @@ function ProjectSettingsPopover({
             <div className="color-inline-row">
               <input
                 id="project-accent-color"
-                aria-label="Custom accent color"
+                aria-label={t('app.customAccentColor', lang)}
                 type="color"
                 value={normalizeHexInput(appearance.accentColor)}
                 onChange={(event) => onProjectAppearanceChange({ accentColor: event.target.value })}
               />
-              <code>Accent {normalizeHexInput(appearance.accentColor).toUpperCase()}</code>
+              <code>{t('app.accentHex', lang, { hex: normalizeHexInput(appearance.accentColor).toUpperCase() })}</code>
             </div>
             <div className="generated-color-row">
-              <span>Generated canvas</span>
+              <span>{t('app.generatedCanvas', lang)}</span>
               <code>{normalizeHexInput(appearance.canvasColor).toUpperCase()}</code>
             </div>
           </div>
@@ -10247,8 +10784,8 @@ function GraphCanvas({
         className="node-link-handle"
         role="button"
         tabIndex={0}
-        aria-label={`Link or create from ${label}`}
-        title="Drag to connect, or drop on empty canvas to create a linked node"
+        aria-label={t('node.linkHandleAria', lang, { label })}
+        title={t('node.linkHandleTitle', lang)}
         onPointerDown={(event) => startDirectLink({ kind, ...node }, event)}
         onKeyDown={(event) => {
           if (event.key !== 'Enter' && event.key !== ' ') return
@@ -10469,7 +11006,7 @@ function GraphCanvas({
         className="node-resize-handle"
         role="slider"
         tabIndex={-1}
-        aria-label="Resize node"
+        aria-label={t('node.resize', lang)}
         aria-valuemin={Math.round(NODE_SCALE_MIN * 100)}
         aria-valuemax={Math.round(NODE_SCALE_MAX * 100)}
         aria-valuenow={Math.round(effectiveNodeScale(node) * 100)}
@@ -10532,7 +11069,7 @@ function GraphCanvas({
         onPointerDown={(event) => event.stopPropagation()}
         onContextMenu={(event) => event.preventDefault()}
       >
-        <button type="button" aria-label="Ask Kira about the selection" title="Ask Kira" onClick={() => openKiraFromRail()}>
+        <button type="button" aria-label={t('canvas.multiSelect.askKira', lang)} title={t('kira.askLabel', lang)} onClick={() => openKiraFromRail()}>
           <KiraMark size={12} state={kiraSession?.status === 'thinking' ? 'thinking' : 'rest'} />
         </button>
         {/* research pinterest-discoverability 2026-11-10 item 3: the
@@ -10564,8 +11101,8 @@ function GraphCanvas({
             {refs.length === 2 && (
               <button
                 type="button"
-                aria-label="Link the 2 selected nodes"
-                title="Link 2 node"
+                aria-label={t('canvas.multiSelect.link', lang)}
+                title={t('canvas.multiSelect.linkShort', lang)}
                 onClick={() => onCreateLink(refs[0], refs[1], linkCreationRelation)}
               >
                 <Link2 size={13} />
@@ -10573,8 +11110,8 @@ function GraphCanvas({
             )}
             <button
               type="button"
-              aria-label="Group the selection into a frame"
-              title="Nhóm vào Frame"
+              aria-label={t('canvas.multiSelect.group', lang)}
+              title={t('canvas.multiSelect.groupShort', lang)}
               onClick={() => groupSelectedIntoFrame(refs)}
             >
               <Frame size={13} />
@@ -10582,8 +11119,8 @@ function GraphCanvas({
             <span className="node-toolbar-sep" aria-hidden="true" />
             <button
               type="button"
-              aria-label="Delete selected nodes"
-              title="Delete"
+              aria-label={t('canvas.multiSelect.delete', lang)}
+              title={t('common.delete', lang)}
               className="is-danger"
               onClick={() => { onDeleteNodes(multiSelectedNodes); setMultiSelectedNodes([]) }}
             >
@@ -10778,9 +11315,9 @@ function GraphCanvas({
                 own conditional below), so this button only ever needs to
                 open the side-peek, never toggle it closed — closing it is
                 the portal content's own Close button, below. */}
-            <Tooltip title="Details" description="Notes, source, tags, history" delay={200}>
+            <Tooltip title={t('inspector.title', lang)} description={t('node.detailsDescription', lang)} delay={200}>
               <TooltipTrigger
-                aria-label="Details"
+                aria-label={t('inspector.title', lang)}
                 onPress={() => {
                   // Focus returns to the node card on close (findNodeCardElement),
                   // not to this button — a small icon that a later layout
@@ -10799,9 +11336,9 @@ function GraphCanvas({
                 mode (view-only) — canvas-node-ux spec's Giới hạn note,
                 resolved: Delete/Link are edit actions, discover hides them. */}
             {graphMode === 'edit' && (
-              <Tooltip title="Delete" delay={200}>
+              <Tooltip title={t('common.delete', lang)} delay={200}>
                 <TooltipTrigger
-                  aria-label="Delete node"
+                  aria-label={t('sidePeek.action.deleteNode', lang)}
                   className="is-danger"
                   onPress={() => onDeleteNodes([{ kind, id }])}
                 >
@@ -11027,6 +11564,7 @@ function GraphCanvas({
                 onChange={onOverlayContentChange}
                 onAskKira={onAskKira}
                 onSlashMenuOpenChange={setIsSlashMenuOpen}
+                lang={lang}
               />
             </div>
             {kind === 'palette' && (
@@ -11474,19 +12012,19 @@ function GraphCanvas({
                 <button
                   type="button"
                   className="kira-dock-action-btn"
-                  aria-label="Open AI settings"
-                  title="Open AI settings"
+                  aria-label={t('kira.openAiSettingsAria', lang)}
+                  title={t('kira.openAiSettingsAria', lang)}
                   onClick={() => onOpenAiSettings()}
                 >
                   <Settings size={13} />
                 </button>
 
                 {/* Attach file button */}
-                <label className="kira-dock-action-btn" aria-label="Attach file" title="Attach file">
+                <label className="kira-dock-action-btn" aria-label={t('kira.attachFile', lang)} title={t('kira.attachFile', lang)}>
                   <Paperclip size={13} />
                   <input
                     type="file"
-                    aria-label="Attach file"
+                    aria-label={t('kira.attachFile', lang)}
                     multiple
                     onChange={(event) => {
                       if (event.target.files?.length) addKiraAttachments(event.target.files)
@@ -11500,8 +12038,8 @@ function GraphCanvas({
                   type="button"
                   className={isKiraSuggestOpen ? 'kira-dock-action-btn is-active' : 'kira-dock-action-btn'}
                   aria-expanded={isKiraSuggestOpen}
-                  aria-label="Prompt Suggestions"
-                  title="Prompt Suggestions"
+                  aria-label={t('kira.promptSuggestions', lang)}
+                  title={t('kira.promptSuggestions', lang)}
                   onClick={() => setIsKiraSuggestOpen((current) => !current)}
                 >
                   <HelpCircle size={13} />
@@ -11517,7 +12055,7 @@ function GraphCanvas({
                     13/14px icon + 26px box from the Ink & Paper spec instead
                     of kit's 20px default (see .kira-dock-submit's comment in
                     styles.css). */}
-                <Tooltip title="Send prompt (Enter)" delay={200}>
+                <Tooltip title={t('kira.sendPromptEnter', lang)} delay={200}>
                   <Button
                     color="tertiary"
                     size="sm"
@@ -11528,12 +12066,12 @@ function GraphCanvas({
                     iconLeading={isThinking ? <KiraMark size={13} state="thinking" /> : <ArrowUp size={14} />}
                   />
                 </Tooltip>
-                <Tooltip title="Close (Esc)" delay={200}>
+                <Tooltip title={t('kira.closeEsc', lang)} delay={200}>
                   <Button
                     color="tertiary"
                     size="sm"
                     className="kira-dock-close-btn"
-                    aria-label="Close Kira"
+                    aria-label={t('kira.closeKira', lang)}
                     onPress={closeKiraSession}
                     iconLeading={<X size={13} />}
                   />
@@ -11582,8 +12120,8 @@ function GraphCanvas({
                       kiraInputRef.current?.focus()
                     }}
                   >
-                    <span>{suggestion.label}</span>
-                    <span className="kira-suggestion-why">{suggestion.why}</span>
+                    <span>{t(`kiraSuggestion.${suggestion.id}.label`, lang)}</span>
+                    <span className="kira-suggestion-why">{t(`kiraSuggestion.${suggestion.id}.why`, lang)}</span>
                   </button>
                 ))}
               </div>
@@ -11835,7 +12373,7 @@ function GraphCanvas({
         {/* One row, three zones: view options left, create tools centre, viewport
             right. Flex keeps them from ever overlapping at any canvas width. */}
         <div className={kiraSession ? 'canvas-bottom-bar has-kira-open' : 'canvas-bottom-bar'}>
-        <div className="canvas-view-rail" aria-label="Canvas view tools">
+        <div className="canvas-view-rail" aria-label={t('canvas.viewTools', lang)}>
           <button
             aria-expanded={isGraphToolsOpen}
             aria-label={t('canvas.optionsMenu', lang)}
@@ -11849,8 +12387,8 @@ function GraphCanvas({
           </button>
         </div>
 
-        <div className="canvas-tool-rail" aria-label="Canvas tools">
-          <div className="canvas-tool-group" aria-label="Select tools">
+        <div className="canvas-tool-rail" aria-label={t('canvas.tools', lang)}>
+          <div className="canvas-tool-group" aria-label={t('canvas.selectTools', lang)}>
             <button
               type="button"
               aria-label={t('tool.select', lang)}
@@ -11876,7 +12414,7 @@ function GraphCanvas({
               spot clear of every current node, returning null only if the
               canvas hasn't been measured yet — in which case the
               create*() functions' own hardcoded defaults still apply. */}
-          <div className="canvas-tool-group" aria-label="Create nodes">
+          <div className="canvas-tool-group" aria-label={t('canvas.createNodes', lang)}>
             <button type="button" aria-label={t('tool.imagePlaceholder', lang)} data-tooltip={t('tool.imagePlaceholder', lang)} data-tool-kind="image" onClick={() => onCreatePlaceholder(claimOpenSlotInCanvas() ?? undefined)}>
               <RailIcon name="image" />
             </button>
@@ -11893,7 +12431,7 @@ function GraphCanvas({
               <RailIcon name="frame" />
             </button>
           </div>
-          <div className="canvas-tool-group" aria-label="Import tools">
+          <div className="canvas-tool-group" aria-label={t('canvas.importTools', lang)}>
             <button
               type="button"
               aria-label={t('tool.mermaid', lang)}
@@ -11906,15 +12444,15 @@ function GraphCanvas({
           </div>
         </div>
 
-        <div className="canvas-zoom-rail" aria-label="Canvas zoom">
-          <button type="button" aria-label="Zoom out" onClick={() => updateZoom(-0.15)}>
+        <div className="canvas-zoom-rail" aria-label={t('canvas.zoom', lang)}>
+          <button type="button" aria-label={t('canvas.zoomOut', lang)} onClick={() => updateZoom(-0.15)}>
             <RailIcon name="zout" />
           </button>
           <span className="canvas-zoom-value">{Math.round(graphTransform.scale * 100)}%</span>
-          <button type="button" aria-label="Zoom in" onClick={() => updateZoom(0.15)}>
+          <button type="button" aria-label={t('canvas.zoomIn', lang)} onClick={() => updateZoom(0.15)}>
             <RailIcon name="zin" />
           </button>
-          <button type="button" aria-label="Fit board in view" onClick={resetGraphView}>
+          <button type="button" aria-label={t('canvas.fitBoard', lang)} onClick={resetGraphView}>
             <RailIcon name="fit" />
           </button>
           <span className="canvas-zoom-status">
@@ -12072,7 +12610,7 @@ function GraphCanvas({
                       autoFocus
                       size="sm"
                       wrapperClassName="canvas-frame-title-input"
-                      aria-label="Frame title"
+                      aria-label={t('canvas.frame.titleAria', lang)}
                       value={frame.title}
                       onKeyDown={(event) => {
                         event.stopPropagation()
@@ -12083,10 +12621,10 @@ function GraphCanvas({
                     />
                     <TextAreaBase
                       className="canvas-frame-description-input"
-                      aria-label="Frame description"
+                      aria-label={t('canvas.frame.descriptionAria', lang)}
                       rows={2}
                       size="sm"
-                      placeholder="Describe this frame"
+                      placeholder={t('canvas.frame.descriptionPlaceholder', lang)}
                       value={frame.description ?? ''}
                       onKeyDown={(event) => {
                         event.stopPropagation()
@@ -12098,7 +12636,7 @@ function GraphCanvas({
                 ) : (
                   <>
                     <span className="canvas-frame-title">{frame.title}</span>
-                    <span className="canvas-frame-description">{frame.description ?? 'Group related references'}</span>
+                    <span className="canvas-frame-description">{frame.description ?? t('canvas.frame.descriptionFallback', lang)}</span>
                   </>
                 )}
               </div>
@@ -12106,7 +12644,7 @@ function GraphCanvas({
                 className="canvas-frame-resize-handle"
                 role="slider"
                 tabIndex={-1}
-                aria-label="Resize frame"
+                aria-label={t('canvas.frame.resize', lang)}
                 onPointerDown={(event) => startFrameResize(frame, event)}
                 onPointerMove={moveFrameResize}
                 onPointerUp={stopFrameResize}
@@ -12116,8 +12654,8 @@ function GraphCanvas({
                 <div className="frame-toolbar node-toolbar" onPointerDown={(event) => event.stopPropagation()}>
                   <button
                     type="button"
-                    aria-label="Delete frame"
-                    title="Delete"
+                    aria-label={t('canvas.frame.delete', lang)}
+                    title={t('common.delete', lang)}
                     className="is-danger"
                     onClick={() => onFrameDelete(frame.id)}
                   >
@@ -12258,7 +12796,7 @@ function GraphCanvas({
                     labelSpot?.shown ? 'has-label' : '',
                   ].filter(Boolean).join(' ')}
                   type="button"
-                  aria-label={link.label ? `${link.label} (${relationLabels[link.relation]})` : `Select ${relationLabels[link.relation]} relation`}
+                  aria-label={link.label ? `${link.label} (${relationLabel(link.relation, lang)})` : t('link.selectRelation', lang, { relation: relationLabel(link.relation, lang) })}
                   title={link.label || undefined}
                   data-relation={link.relation}
                   style={{
@@ -12296,12 +12834,12 @@ function GraphCanvas({
                       <span>{source.title}</span>
                       <Link2 size={12} />
                       <span>{target.title}</span>
-                      <button type="button" aria-label="Swap direction" title="Swap direction" onClick={() => onLinkSwap(link.id)}>
+                      <button type="button" aria-label={t('link.swapDirection', lang)} title={t('link.swapDirection', lang)} onClick={() => onLinkSwap(link.id)}>
                         <GitBranch size={12} />
                       </button>
                     </div>
                     <Select
-                      aria-label="Relation type"
+                      aria-label={t('link.relationType', lang)}
                       className="link-relation-select"
                       size="sm"
                       selectedKey={link.relation}
@@ -12317,26 +12855,26 @@ function GraphCanvas({
                     {/* The words shown on the edge itself (EvidenceLink.label);
                         the note below is for longer context. */}
                     <InputBase
-                      aria-label="Link label"
+                      aria-label={t('link.labelAria', lang)}
                       size="sm"
                       wrapperClassName="link-label-input"
-                      placeholder="Label on the edge"
+                      placeholder={t('link.labelPlaceholder', lang)}
                       value={link.label ?? ''}
                       onChange={(event) => onLinkChange(link.id, { label: event.target.value.trim() ? event.target.value : undefined })}
                     />
                     <TextAreaBase
-                      aria-label="Link note"
+                      aria-label={t('link.noteAria', lang)}
                       className="link-note-input"
                       rows={2}
                       size="sm"
-                      placeholder="Note..."
+                      placeholder={t('node.notePlaceholder', lang)}
                       value={link.note}
                       onChange={(event) => onLinkChange(link.id, { note: event.target.value })}
                     />
                     <label className="range-field">
-                      <span>Confidence {Math.round(link.confidence * 100)}%</span>
+                      <span>{t('link.confidence', lang, { percent: String(Math.round(link.confidence * 100)) })}</span>
                       <Slider
-                        aria-label="Link confidence"
+                        aria-label={t('link.confidenceAria', lang)}
                         className="link-confidence-slider"
                         minValue={0}
                         maxValue={100}
@@ -12436,8 +12974,9 @@ function GraphCanvas({
                       kind="idea"
                       nodeId={idea.id}
                       content={idea.content}
-                      placeholder="Note..."
+                      placeholder={t('node.notePlaceholder', lang)}
                       editable={false}
+                      lang={lang}
                       onChange={(markdown) => onIdeaInlineChange(idea.id, { content: markdown })}
                     />
                   ) : (
@@ -12512,8 +13051,9 @@ function GraphCanvas({
                     kind="image"
                     nodeId={image.id}
                     content={image.content}
-                    placeholder="Caption..."
+                    placeholder={t('node.captionPlaceholder', lang)}
                     editable={false}
+                    lang={lang}
                     onChange={(markdown) => onImageInlineChange(image.id, { content: markdown })}
                   />
                 </span>
@@ -12565,8 +13105,9 @@ function GraphCanvas({
                     kind="palette"
                     nodeId={palette.id}
                     content={palette.content}
-                    placeholder="Note..."
+                    placeholder={t('node.notePlaceholder', lang)}
                     editable={false}
+                    lang={lang}
                     onChange={(markdown) => onPaletteInlineChange(palette.id, { content: markdown })}
                   />
                 </span>
@@ -12618,8 +13159,9 @@ function GraphCanvas({
                     kind="diagram"
                     nodeId={diagram.id}
                     content={diagram.content}
-                    placeholder="Note..."
+                    placeholder={t('node.notePlaceholder', lang)}
                     editable={false}
+                    lang={lang}
                     onChange={(markdown) => onDiagramInlineChange(diagram.id, { content: markdown })}
                   />
                 </span>
@@ -12683,8 +13225,9 @@ function GraphCanvas({
                     kind="placeholder"
                     nodeId={placeholder.id}
                     content={placeholder.content}
-                    placeholder="Note..."
+                    placeholder={t('node.notePlaceholder', lang)}
                     editable={false}
+                    lang={lang}
                     onChange={(markdown) => onPlaceholderInlineChange(placeholder.id, { content: markdown })}
                   />
                 </span>
@@ -12705,18 +13248,18 @@ function GraphCanvas({
               ].filter(Boolean).join(' ')}
               style={{ left: `${arcMenu.x}%`, top: `${arcMenu.y}%` }}
               role="menu"
-              aria-label="Node quick actions"
+              aria-label={t('canvas.arcMenu.label', lang)}
             >
-              <button type="button" role="menuitem" aria-label="Create linked idea" title="Idea" onClick={() => createLinkedNodeFromArc('idea')}>
+              <button type="button" role="menuitem" aria-label={t('canvas.arcMenu.idea', lang)} title={t('tool.idea', lang)} onClick={() => createLinkedNodeFromArc('idea')}>
                 <Lightbulb size={13} />
               </button>
-              <button type="button" role="menuitem" aria-label="Create linked image placeholder" title="Image" onClick={() => createLinkedNodeFromArc('placeholder')}>
+              <button type="button" role="menuitem" aria-label={t('canvas.arcMenu.image', lang)} title={t('canvas.arcMenu.imageShort', lang)} onClick={() => createLinkedNodeFromArc('placeholder')}>
                 <ImagePlus size={13} />
               </button>
-              <button type="button" role="menuitem" aria-label="Create linked palette" title="Palette" onClick={() => createLinkedNodeFromArc('palette')}>
+              <button type="button" role="menuitem" aria-label={t('canvas.arcMenu.palette', lang)} title={t('tool.palette', lang)} onClick={() => createLinkedNodeFromArc('palette')}>
                 <Palette size={13} />
               </button>
-              <button type="button" role="menuitem" aria-label="Create linked diagram" title="Diagram" onClick={() => createLinkedNodeFromArc('diagram')}>
+              <button type="button" role="menuitem" aria-label={t('canvas.arcMenu.diagram', lang)} title={t('canvas.arcMenu.diagramShort', lang)} onClick={() => createLinkedNodeFromArc('diagram')}>
                 <FileText size={13} />
               </button>
             </div>
@@ -12729,7 +13272,7 @@ function GraphCanvas({
             className="node-context-menu"
             style={{ left: nodeContextMenu.x, top: nodeContextMenu.y }}
             role="menu"
-            aria-label="Selected node actions"
+            aria-label={t('canvas.selectedNodeActions', lang)}
             onPointerDown={(event) => event.stopPropagation()}
             onContextMenu={(event) => event.preventDefault()}
           >
@@ -12737,7 +13280,7 @@ function GraphCanvas({
               <strong>
                 {nodeContextMenu.nodes.length === 1
                   ? graphNodeKindLabel(nodeContextMenu.nodes[0].kind)
-                  : `${nodeContextMenu.nodes.length} selected`}
+                  : t('canvas.contextMenu.selectedCount', lang, { count: String(nodeContextMenu.nodes.length) })}
               </strong>
             </div>
             {/* Right-click and double-click stay shortcuts for the same
@@ -12753,7 +13296,7 @@ function GraphCanvas({
               }}
             >
               <KiraMark size={12} />
-              Ask Kira
+              {t('kira.askLabel', lang)}
             </button>
             {nodeContextMenu.nodes.length === 1 && (
               <button
@@ -12775,14 +13318,14 @@ function GraphCanvas({
                 }}
               >
                 <NoteIcon size={13} />
-                Details
+                {t('inspector.title', lang)}
               </button>
             )}
             {nodeContextMenu.nodes.length === 1 && nodeContextMenu.nodes[0].kind === 'image' && (
               <>
                 <button type="button" role="menuitem" onClick={() => { onReferenceFindSimilar(nodeContextMenu.nodes[0].id); setNodeContextMenu(null) }}>
                   <Search size={13} />
-                  Find similar
+                  {t('sidePeek.action.findSimilar', lang)}
                 </button>
                 {/* research pinterest-discoverability 2026-11-10: this was
                     the right-click entry the discoverability report found
@@ -12805,11 +13348,11 @@ function GraphCanvas({
                 </button>
                 <button type="button" role="menuitem" onClick={() => { onReferenceCrop(nodeContextMenu.nodes[0].id); setNodeContextMenu(null) }}>
                   <CropIcon size={13} />
-                  Crop
+                  {t('canvas.contextMenu.crop', lang)}
                 </button>
                 <button type="button" role="menuitem" onClick={() => { onReferenceConvertToPalette(nodeContextMenu.nodes[0].id); setNodeContextMenu(null) }}>
                   <PaletteIcon size={13} />
-                  Extract palette
+                  {t('sidePeek.action.extractPalette', lang)}
                 </button>
               </>
             )}
@@ -12820,18 +13363,18 @@ function GraphCanvas({
                 onClick={() => { beginLinkFromArc(nodeContextMenu.nodes[0]); setNodeContextMenu(null) }}
               >
                 <Link2 size={13} />
-                Link
+                {t('canvas.contextMenu.link', lang)}
               </button>
             )}
             {nodeContextMenu.nodes.length === 2 && (
               <button type="button" role="menuitem" onClick={linkContextNodes}>
                 <Link2 size={13} />
-                Link selected
+                {t('canvas.contextMenu.linkSelected', lang)}
               </button>
             )}
             <button type="button" role="menuitem" className="is-danger" onClick={deleteContextNodes}>
               <Trash2 size={13} />
-              Delete selected
+              {t('canvas.contextMenu.deleteSelected', lang)}
             </button>
           </div>
         )}
@@ -12841,32 +13384,32 @@ function GraphCanvas({
             className="canvas-context-menu"
             style={{ left: canvasContextMenu.x, top: canvasContextMenu.y }}
             role="menu"
-            aria-label="Canvas actions"
+            aria-label={t('canvas.contextMenu.canvasActions', lang)}
             onPointerDown={(event) => event.stopPropagation()}
             onContextMenu={(event) => event.preventDefault()}
           >
             <div className="node-context-heading">
-              <strong>Canvas</strong>
+              <strong>{t('view.canvas', lang)}</strong>
             </div>
             <button type="button" role="menuitem" onClick={() => createFromCanvasContext(onCreateIdea)}>
               <Lightbulb size={13} />
-              New idea
+              {t('canvas.contextMenu.newIdea', lang)}
             </button>
             <button type="button" role="menuitem" onClick={() => createFromCanvasContext(onCreatePlaceholder)}>
               <ImagePlus size={13} />
-              Image placeholder
+              {t('tool.imagePlaceholder', lang)}
             </button>
             <button type="button" role="menuitem" onClick={() => createFromCanvasContext(onCreatePalette)}>
               <Palette size={13} />
-              Palette
+              {t('tool.palette', lang)}
             </button>
             <button type="button" role="menuitem" onClick={() => createFromCanvasContext(onCreateSticker)}>
               <StickyNote size={13} />
-              Sticky note
+              {t('canvas.contextMenu.stickyNote', lang)}
             </button>
             <button type="button" role="menuitem" onClick={() => createFromCanvasContext(onCreateFrame)}>
               <Frame size={13} />
-              Frame
+              {t('tool.frame', lang)}
             </button>
           </div>
         )}
@@ -12876,20 +13419,20 @@ function GraphCanvas({
             className="canvas-context-menu"
             style={{ left: canvasContextMenu.x, top: canvasContextMenu.y }}
             role="menu"
-            aria-label="Frame actions"
+            aria-label={t('canvas.contextMenu.frameActions', lang)}
             onPointerDown={(event) => event.stopPropagation()}
             onContextMenu={(event) => event.preventDefault()}
           >
             <div className="node-context-heading">
-              <strong>Frame</strong>
+              <strong>{t('tool.frame', lang)}</strong>
             </div>
             <button type="button" role="menuitem" onClick={() => { beginFrameRename(canvasContextMenu.frameId); setCanvasContextMenu(null) }}>
               <Pencil size={13} />
-              Rename
+              {t('canvas.contextMenu.rename', lang)}
             </button>
             <button type="button" role="menuitem" className="is-danger" onClick={() => { onFrameDelete(canvasContextMenu.frameId); setCanvasContextMenu(null) }}>
               <Trash2 size={13} />
-              Delete frame
+              {t('canvas.frame.delete', lang)}
             </button>
           </div>
         )}
@@ -12899,24 +13442,24 @@ function GraphCanvas({
             className="canvas-context-menu"
             style={{ left: canvasContextMenu.x, top: canvasContextMenu.y }}
             role="menu"
-            aria-label="Link actions"
+            aria-label={t('canvas.contextMenu.linkActions', lang)}
             onPointerDown={(event) => event.stopPropagation()}
             onContextMenu={(event) => event.preventDefault()}
           >
             <div className="node-context-heading">
-              <strong>Link</strong>
+              <strong>{t('canvas.contextMenu.linkHeading', lang)}</strong>
             </div>
             <button type="button" role="menuitem" onClick={() => { onSelect({ type: 'link', id: canvasContextMenu.linkId }); setCanvasContextMenu(null) }}>
               <Settings size={13} />
-              Edit link
+              {t('canvas.contextMenu.editLink', lang)}
             </button>
             <button type="button" role="menuitem" onClick={() => { onLinkSwap(canvasContextMenu.linkId); onSelect({ type: 'link', id: canvasContextMenu.linkId }); setCanvasContextMenu(null) }}>
               <GitBranch size={13} />
-              Swap direction
+              {t('link.swapDirection', lang)}
             </button>
             <button type="button" role="menuitem" className="is-danger" onClick={() => { onLinkDelete(canvasContextMenu.linkId); onSelect({ type: 'project' }); setCanvasContextMenu(null) }}>
               <Trash2 size={13} />
-              Remove link
+              {t('canvas.contextMenu.removeLink', lang)}
             </button>
           </div>
         )}
@@ -12934,9 +13477,9 @@ function GraphCanvas({
               />
             </div>
             <div className="graph-tools-field">
-              <span>Cap</span>
+              <span>{t('canvas.tools.cap', lang)}</span>
               <Select
-                aria-label="Canvas node cap"
+                aria-label={t('canvas.tools.cap', lang)}
                 className="graph-tools-select"
                 items={Object.keys(graphCapLabels).map((cap) => ({ id: cap, label: graphCapLabels[Number(cap) as GraphCap] }))}
                 selectedKey={String(graphCap)}
@@ -12947,11 +13490,11 @@ function GraphCanvas({
               </Select>
             </div>
             <div className="graph-tools-field">
-              <span>Scope</span>
+              <span>{t('canvas.tools.scope', lang)}</span>
               <Select
-                aria-label="Canvas scope"
+                aria-label={t('canvas.tools.scope', lang)}
                 className="graph-tools-select"
-                items={Object.keys(graphScopeLabels).map((scope) => ({ id: scope, label: graphScopeLabels[scope as GraphScope] }))}
+                items={GRAPH_SCOPES.map((scope) => ({ id: scope, label: graphScopeLabel(scope, lang) }))}
                 selectedKey={graphScope}
                 onSelectionChange={(key) => setGraphScope(key as GraphScope)}
                 size="sm"
@@ -12961,11 +13504,11 @@ function GraphCanvas({
             </div>
             {graphMode === 'discover' && (
               <div className="graph-tools-field">
-                <span>Support</span>
+                <span>{t('canvas.tools.support', lang)}</span>
                 <Select
-                  aria-label="Support filter"
+                  aria-label={t('canvas.tools.support', lang)}
                   className="graph-tools-select"
-                  items={Object.keys(discoveryFilterLabels).map((filter) => ({ id: filter, label: discoveryFilterLabels[filter as DiscoveryFilter] }))}
+                  items={Object.keys(DISCOVERY_FILTERS).map((filter) => ({ id: filter, label: discoveryFilterLabel(filter as DiscoveryFilter, lang) }))}
                   selectedKey={discoveryFilter}
                   onSelectionChange={(key) => setDiscoveryFilter(key as DiscoveryFilter)}
                   size="sm"
@@ -12975,11 +13518,11 @@ function GraphCanvas({
               </div>
             )}
             <div className="graph-tools-field">
-              <span>Relations</span>
+              <span>{t('canvas.tools.relations', lang)}</span>
               {/* Theme for the list: it portals out of the canvas (CLAUDE.md, portals lose the theme). */}
               <UiKitPortalHost className="kira-uikit uikit-passthrough-host">
               <Select
-                aria-label="Relation filter"
+                aria-label={t('canvas.tools.relationFilter', lang)}
                 className="graph-tools-select"
                 items={[{ id: 'all', label: t('relation.all', lang) }, ...RELATIONS.map((relation) => ({ id: relation, label: relationLabel(relation, lang), icon: <RelationIcon relation={relation} /> }))]}
                 selectedKey={relationFilter}
@@ -12991,11 +13534,11 @@ function GraphCanvas({
               </UiKitPortalHost>
             </div>
             <div className="graph-tools-field">
-              <span>Link</span>
+              <span>{t('canvas.contextMenu.link', lang)}</span>
               {/* Theme for the list: it portals out of the canvas (CLAUDE.md, portals lose the theme). */}
               <UiKitPortalHost className="kira-uikit uikit-passthrough-host">
               <Select
-                aria-label="Link relation"
+                aria-label={t('canvas.tools.linkRelation', lang)}
                 className="graph-tools-select"
                 items={RELATIONS.map((relation) => ({ id: relation, label: relationLabel(relation, lang), icon: <RelationIcon relation={relation} /> }))}
                 selectedKey={linkCreationRelation}
@@ -13007,12 +13550,12 @@ function GraphCanvas({
               </UiKitPortalHost>
             </div>
             <div className="graph-tools-wide graph-tools-field">
-              <span>Organize</span>
+              <span>{t('canvas.tools.organize', lang)}</span>
               <div className="graph-organize-row">
                 <Select
-                  aria-label="Canvas organize mode"
+                  aria-label={t('canvas.tools.organizeMode', lang)}
                   className="graph-tools-select"
-                  items={Object.keys(graphOrganizeLabels).map((mode) => ({ id: mode, label: graphOrganizeLabels[mode as GraphOrganizeMode] }))}
+                  items={Object.keys(GRAPH_ORGANIZE_MODES).map((mode) => ({ id: mode, label: graphOrganizeLabel(mode as GraphOrganizeMode, lang) }))}
                   selectedKey={organizeMode}
                   onSelectionChange={(key) => setOrganizeMode(key as GraphOrganizeMode)}
                   size="sm"
@@ -13020,20 +13563,20 @@ function GraphCanvas({
                   {(item) => <Select.Item id={item.id}>{item.label}</Select.Item>}
                 </Select>
                 <Button color="secondary" size="sm" onPress={() => void runOrganize()}>
-                  Apply
+                  {t('canvas.tools.apply', lang)}
                 </Button>
               </div>
             </div>
             <details className="graph-shortcuts graph-tools-wide">
-              <summary>Shortcuts</summary>
+              <summary>{t('canvas.shortcuts.heading', lang)}</summary>
               <dl>
-                <div><dt>L</dt><dd>Create link</dd></div>
-                <div><dt>G</dt><dd>Toggle suggested links</dd></div>
-                <div><dt>Shift A</dt><dd>Apply arrange</dd></div>
-                <div><dt>Cmd/Ctrl N</dt><dd>New idea</dd></div>
-                <div><dt>Cmd/Ctrl D</dt><dd>Duplicate node</dd></div>
-                <div><dt>Delete</dt><dd>Delete selected</dd></div>
-                <div><dt>Cmd/Ctrl +/-/0</dt><dd>Zoom</dd></div>
+                <div><dt>L</dt><dd>{t('canvas.shortcuts.createLink', lang)}</dd></div>
+                <div><dt>G</dt><dd>{t('canvas.shortcuts.toggleSuggested', lang)}</dd></div>
+                <div><dt>Shift A</dt><dd>{t('canvas.shortcuts.applyArrange', lang)}</dd></div>
+                <div><dt>Cmd/Ctrl N</dt><dd>{t('canvas.contextMenu.newIdea', lang)}</dd></div>
+                <div><dt>Cmd/Ctrl D</dt><dd>{t('canvas.shortcuts.duplicateNode', lang)}</dd></div>
+                <div><dt>Delete</dt><dd>{t('canvas.contextMenu.deleteSelected', lang)}</dd></div>
+                <div><dt>Cmd/Ctrl +/-/0</dt><dd>{t('canvas.shortcuts.zoom', lang)}</dd></div>
               </dl>
             </details>
           </div>
@@ -13053,6 +13596,7 @@ function Graph3DView({
   links,
   selected,
   onSelect,
+  lang,
 }: {
   ideas: Idea[]
   images: EvidenceImage[]
@@ -13062,6 +13606,7 @@ function Graph3DView({
   links: EvidenceLink[]
   selected: Selection
   onSelect: (selection: Selection) => void
+  lang: Lang
 }) {
   const hostRef = useRef<HTMLDivElement>(null)
   const graphRef = useRef<any>(null)
@@ -13083,14 +13628,14 @@ function Graph3DView({
   )
   const visibleRelations = useMemo(() => get3DRelationLegend(graphData.links), [graphData.links])
   const selectedLabel = useMemo(() => {
-    if (selected.type === 'project') return 'File'
+    if (selected.type === 'project') return t('graph3d.selectedFile', lang)
     if (selected.type === 'idea') return ideas.find((idea) => idea.id === selected.id)?.title
     if (selected.type === 'image') return images.find((image) => image.id === selected.id)?.title
     if (selected.type === 'palette') return palettes.find((palette) => palette.id === selected.id)?.title
     if (selected.type === 'diagram') return diagrams.find((diagram) => diagram.id === selected.id)?.title
     if (selected.type === 'placeholder') return placeholders.find((placeholder) => placeholder.id === selected.id)?.title
     return links.find((link) => link.id === selected.id)?.relation
-  }, [diagrams, ideas, images, links, palettes, placeholders, selected])
+  }, [diagrams, ideas, images, lang, links, palettes, placeholders, selected])
 
   useEffect(() => {
     selectedRef.current = selected
@@ -13201,14 +13746,14 @@ function Graph3DView({
       <div className="graph3d-hud">
         <span>3D</span>
         <strong>{filteredGraphData.nodes.length}/{graphData.nodes.length}</strong>
-        <small>{filteredGraphData.links.length}/{graphData.links.length} links</small>
+        <small>{t('graph3d.linksCount', lang, { shown: String(filteredGraphData.links.length), total: String(graphData.links.length) })}</small>
         {selectedLabel && <em>{selectedLabel}</em>}
         <Button
           className="graph3d-hud-button p-0!"
           color="tertiary"
           size="xs"
           iconLeading={LocateFixed}
-          aria-label="Focus selected in 3D"
+          aria-label={t('graph3d.focusSelected', lang)}
           isDisabled={!isNodeSelection(selected)}
           onPress={focusSelectedIn3D}
         />
@@ -13217,13 +13762,13 @@ function Graph3DView({
           color="tertiary"
           size="xs"
           iconLeading={ZoomOut}
-          aria-label="Reset 3D camera"
+          aria-label={t('graph3d.resetCamera', lang)}
           onPress={reset3DView}
         />
       </div>
       <ButtonGroup
         className="graph3d-scope"
-        aria-label="3D graph scope"
+        aria-label={t('graph3d.scope', lang)}
         selectedKeys={new Set([graphScope3D])}
         disallowEmptySelection
         size="sm"
@@ -13232,11 +13777,11 @@ function Graph3DView({
           if (next === 'all' || next === 'linked' || next === 'selection') setGraphScope3D(next)
         }}
       >
-        {(Object.keys(graphScopeLabels) as GraphScope[]).map((scope) => (
-          <ButtonGroupItem key={scope} id={scope}>{graphScopeLabels[scope]}</ButtonGroupItem>
+        {GRAPH_SCOPES.map((scope) => (
+          <ButtonGroupItem key={scope} id={scope}>{graphScopeLabel(scope, lang)}</ButtonGroupItem>
         ))}
       </ButtonGroup>
-      <div className="graph3d-legend" aria-label="3D relation legend">
+      <div className="graph3d-legend" aria-label={t('graph3d.relationLegend', lang)}>
         <button
           className={relationFilter3D === 'all' ? 'is-active' : ''}
           type="button"
@@ -13244,7 +13789,7 @@ function Graph3DView({
           onClick={() => setRelationFilter3D('all')}
         >
           <i />
-          <span>All</span>
+          <span>{t('relation.all', lang)}</span>
           <small>{graphData.links.length}</small>
         </button>
         {visibleRelations.map((relation) => (
@@ -13257,7 +13802,7 @@ function Graph3DView({
           >
             <i style={{ background: relation.color }} />
             <RelationIcon relation={relation.relation} />
-            <span>{relationLabels[relation.relation]}</span>
+            <span>{relationLabel(relation.relation, lang)}</span>
             <small>{relation.count}</small>
           </button>
         ))}
@@ -13274,6 +13819,7 @@ function SlideCustomizer({
   onMove,
   onResetOrder,
   hasManualOrder,
+  lang,
 }: {
   slides: SlideLayout[]
   deckSlides: SlideLayout[]
@@ -13282,6 +13828,7 @@ function SlideCustomizer({
   onMove: (slideId: string, direction: -1 | 1) => void
   onResetOrder: () => void
   hasManualOrder: boolean
+  lang: Lang
 }) {
   const deckOrder = new Map(deckSlides.map((slide, index) => [slide.id, index]))
   const ordered = [...slides].sort((a, b) => {
@@ -13291,23 +13838,23 @@ function SlideCustomizer({
   })
   const visibleCount = ordered.filter((slide) => customizations[slide.id]?.hidden !== true).length
   const layoutOptions = [
-    { id: 'auto', label: 'Auto' },
-    { id: 'focus', label: 'Focus' },
-    { id: 'grid', label: 'Grid' },
-    { id: 'stack', label: 'Stack' },
-    { id: 'palette', label: 'Palette' },
-    { id: 'diagram', label: 'Diagram' },
-    { id: 'moodboard', label: 'Moodboard' },
+    { id: 'auto', label: t('slides.layout.auto', lang) },
+    { id: 'focus', label: t('slides.layout.focus', lang) },
+    { id: 'grid', label: t('slides.layout.grid', lang) },
+    { id: 'stack', label: t('slides.layout.stack', lang) },
+    { id: 'palette', label: t('tool.palette', lang) },
+    { id: 'diagram', label: t('canvas.arcMenu.diagramShort', lang) },
+    { id: 'moodboard', label: t('slides.layout.moodboard', lang) },
   ]
 
   return (
-    <div className="slide-customizer" aria-label="Customize slides">
+    <div className="slide-customizer" aria-label={t('slides.customize', lang)}>
       <div className="slide-customizer-head">
-        <strong>Customize deck</strong>
-        <span>{visibleCount}/{ordered.length} shown</span>
+        <strong>{t('slides.customizeDeck', lang)}</strong>
+        <span>{t('slides.shownCount', lang, { visible: String(visibleCount), total: String(ordered.length) })}</span>
         {hasManualOrder && (
           <Button color="tertiary" size="xs" className="slide-customizer-reset" onPress={onResetOrder}>
-            Reset order
+            {t('slides.resetOrder', lang)}
           </Button>
         )}
       </div>
@@ -13320,7 +13867,7 @@ function SlideCustomizer({
               <span className="slide-customizer-index" style={{ background: slide.accent }} aria-hidden="true" />
               <strong title={slide.title}>{slide.title}</strong>
               <Select
-                aria-label={`Layout for ${slide.title}`}
+                aria-label={t('slides.layoutFor', lang, { title: slide.title })}
                 className="slide-customizer-select"
                 size="sm"
                 selectedKey={custom.layoutOverride ?? 'auto'}
@@ -13338,7 +13885,7 @@ function SlideCustomizer({
                 color="tertiary"
                 size="xs"
                 iconLeading={ChevronLeft}
-                aria-label="Move earlier"
+                aria-label={t('slides.moveEarlier', lang)}
                 isDisabled={hidden || index === 0}
                 onPress={() => onMove(slide.id, -1)}
               />
@@ -13347,7 +13894,7 @@ function SlideCustomizer({
                 color="tertiary"
                 size="xs"
                 iconLeading={ChevronRight}
-                aria-label="Move later"
+                aria-label={t('slides.moveLater', lang)}
                 isDisabled={hidden || index === ordered.length - 1}
                 onPress={() => onMove(slide.id, 1)}
               />
@@ -13356,7 +13903,7 @@ function SlideCustomizer({
                 color="tertiary"
                 size="xs"
                 iconLeading={hidden ? EyeOff : Eye}
-                aria-label={hidden ? 'Show slide' : 'Hide slide'}
+                aria-label={hidden ? t('slides.showSlide', lang) : t('slides.hideSlide', lang)}
                 aria-pressed={hidden}
                 onPress={() => onSetCustomization(slide.id, { hidden: hidden ? undefined : true })}
               />
@@ -13383,6 +13930,7 @@ function SlideshowView({
   onExportGoogleSlides,
   onExportCanva,
   onSelect,
+  lang,
 }: {
   ideas: Idea[]
   images: EvidenceImage[]
@@ -13399,6 +13947,7 @@ function SlideshowView({
   onExportGoogleSlides: (layoutMode?: SlideLayoutMode) => void
   onExportCanva: (layoutMode?: SlideLayoutMode) => void
   onSelect: (selection: Selection) => void
+  lang: Lang
 }) {
   const [activeSlideIndex, setActiveSlideIndex] = useState(0)
   const [isPlaying, setIsPlaying] = useState(false)
@@ -13422,19 +13971,19 @@ function SlideshowView({
   const activeIndex = Math.min(activeSlideIndex, Math.max(0, slides.length - 1))
   const activeSlide = slides[activeIndex]
   const deckTemplateOptions = [
-    { id: 'auto', label: 'Auto template' },
-    { id: 'Minimal', label: 'Minimal' },
-    { id: 'Editorial', label: 'Editorial' },
-    { id: 'Moodboard Grid', label: 'Moodboard Grid' },
-    { id: 'Timeline', label: 'Timeline' },
+    { id: 'auto', label: t('slides.deckTemplate.auto', lang) },
+    { id: 'Minimal', label: t('slides.layout.minimal', lang) },
+    { id: 'Editorial', label: t('slides.layout.editorial', lang) },
+    { id: 'Moodboard Grid', label: t('slides.layout.moodboardGrid', lang) },
+    { id: 'Timeline', label: t('slides.layout.timeline', lang) },
   ]
   const layoutModeOptions = [
-    { id: 'auto', label: 'Auto layout' },
-    { id: 'focus', label: 'Focus' },
-    { id: 'grid', label: 'Grid' },
-    { id: 'stack', label: 'Stack' },
-    { id: 'palette', label: 'Palette' },
-    { id: 'diagram', label: 'Diagram' },
+    { id: 'auto', label: t('slides.layoutMode.auto', lang) },
+    { id: 'focus', label: t('slides.layout.focus', lang) },
+    { id: 'grid', label: t('slides.layout.grid', lang) },
+    { id: 'stack', label: t('slides.layout.stack', lang) },
+    { id: 'palette', label: t('tool.palette', lang) },
+    { id: 'diagram', label: t('canvas.arcMenu.diagramShort', lang) },
   ]
 
   function setCustomization(slideId: string, patch: Partial<SlideCustomization>) {
@@ -13522,8 +14071,8 @@ function SlideshowView({
     return (
       <section className="slideshow-shell">
         <div className="outline-empty">
-          <strong>No slides</strong>
-          <span>Create an idea to generate a slide layout.</span>
+          <strong>{t('slides.empty.title', lang)}</strong>
+          <span>{t('slides.empty.body', lang)}</span>
         </div>
       </section>
     )
@@ -13539,7 +14088,7 @@ function SlideshowView({
       data-estimated-duration={deckMeta.estimatedDuration}
       data-presenting={isPresenting}
     >
-      <div className="slideshow-rail" aria-label="Slides">
+      <div className="slideshow-rail" aria-label={t('view.slides', lang)}>
         {slides.map((slide, index) => (
           <button
             key={slide.id}
@@ -13553,30 +14102,30 @@ function SlideshowView({
         ))}
         </div>
       <article className={`slide-canvas slide-canvas--${activeSlide.layout}`}>
-        <div className="slideshow-controls" aria-label="Slideshow controls">
-          <Button className="p-0!" color="tertiary" size="xs" iconLeading={ChevronLeft} aria-label="Previous slide" onPress={() => goToSlide(activeIndex - 1)} />
+        <div className="slideshow-controls" aria-label={t('slides.controls', lang)}>
+          <Button className="p-0!" color="tertiary" size="xs" iconLeading={ChevronLeft} aria-label={t('slides.previous', lang)} onPress={() => goToSlide(activeIndex - 1)} />
           <Button
             className="p-0!"
             color="tertiary"
             size="xs"
             iconLeading={isPlaying ? Pause : Play}
-            aria-label={isPlaying ? 'Pause slideshow' : 'Play slideshow'}
+            aria-label={isPlaying ? t('slides.pause', lang) : t('slides.play', lang)}
             aria-pressed={isPlaying}
             onPress={() => setIsPlaying((current) => !current)}
           />
-          <Button className="p-0!" color="tertiary" size="xs" iconLeading={ChevronRight} aria-label="Next slide" onPress={() => goToSlide(activeIndex + 1)} />
+          <Button className="p-0!" color="tertiary" size="xs" iconLeading={ChevronRight} aria-label={t('slides.next', lang)} onPress={() => goToSlide(activeIndex + 1)} />
           <Button
             className="p-0!"
             color="tertiary"
             size="xs"
             iconLeading={isPresenting ? Minimize2 : Maximize2}
-            aria-label={isPresenting ? 'Exit presenter mode' : 'Enter presenter mode'}
+            aria-label={isPresenting ? t('slides.exitPresenter', lang) : t('slides.enterPresenter', lang)}
             aria-pressed={isPresenting}
             onPress={() => setIsPresenting((current) => !current)}
           />
           <span>{activeIndex + 1}/{slides.length}</span>
           <Select
-            aria-label="Deck template"
+            aria-label={t('slides.deckTemplate', lang)}
             className="slideshow-control-select"
             size="sm"
             selectedKey={slidesConfig.template}
@@ -13586,7 +14135,7 @@ function SlideshowView({
             {(item) => <Select.Item id={item.id}>{item.label}</Select.Item>}
           </Select>
           <Select
-            aria-label="Slide layout mode"
+            aria-label={t('slides.layoutModeAria', lang)}
             className="slideshow-control-select"
             size="sm"
             selectedKey={layoutMode}
@@ -13600,15 +14149,15 @@ function SlideshowView({
             color="tertiary"
             size="xs"
             iconLeading={Settings}
-            aria-label="Customize slides"
+            aria-label={t('slides.customize', lang)}
             aria-pressed={isCustomizing}
             onPress={() => setIsCustomizing((current) => !current)}
           />
           <Dropdown.Root>
-            <Button className="p-0!" color="tertiary" size="xs" iconLeading={ArrowUpFromLine} aria-label="Export slides" />
+            <Button className="p-0!" color="tertiary" size="xs" iconLeading={ArrowUpFromLine} aria-label={t('slides.export', lang)} />
             <Dropdown.Popover className="w-62">
               <Dropdown.Menu
-                aria-label="Export slides"
+                aria-label={t('slides.export', lang)}
                 onAction={(key) => {
                   if (key === 'pptx') onExportPptx(layoutMode)
                   if (key === 'pdf') onExportPdf(layoutMode)
@@ -13636,6 +14185,7 @@ function SlideshowView({
             onMove={moveSlide}
             onResetOrder={() => onSlidesConfigChange({ order: [] })}
             hasManualOrder={slidesConfig.order.length > 0}
+            lang={lang}
           />
         )}
         <div className="slide-copy">
@@ -13652,7 +14202,7 @@ function SlideshowView({
                   <span>{activeSlide.references[0].title}</span>
                 </button>
               ) : (
-                <div className="missing-support">Needs hero reference</div>
+                <div className="missing-support">{t('slides.needsHeroReference', lang)}</div>
               )}
               {activeSlide.palettes[0] && (
                 <button type="button" className="slide-palette" onClick={() => onSelect({ type: 'palette', id: activeSlide.palettes[0].id })}>
@@ -13695,7 +14245,7 @@ function SlideshowView({
                 <button key={diagram.id} type="button" className="slide-diagram" onClick={() => onSelect({ type: 'diagram', id: diagram.id })}>
                   <FileText size={24} />
                   <strong>{diagram.title}</strong>
-                  <span>{diagram.nodeIds.length} nodes</span>
+                  <span>{t('slides.nodesCount', lang, { count: String(diagram.nodeIds.length) })}</span>
                 </button>
               ))}
             </div>
@@ -13711,7 +14261,7 @@ function SlideshowView({
               <span>{image.title}</span>
             </button>
           )) : (
-            <div className="missing-support">Needs references</div>
+            <div className="missing-support">{t('slides.needsReferences', lang)}</div>
           )}
         </div>
       </article>
@@ -13748,6 +14298,7 @@ function OutlineView({
   onSelectDiagnostic,
   onSelectIdea,
   onSelectImage,
+  lang,
 }: {
   draft?: OutlineDraft
   diagnostics: ProjectDiagnostic[]
@@ -13760,6 +14311,7 @@ function OutlineView({
   onSelectDiagnostic: (selection: Selection) => void
   onSelectIdea: (id: string) => void
   onSelectImage: (id: string) => void
+  lang: Lang
 }) {
   const [outlineFilter, setOutlineFilter] = useState<OutlineFilter>('all')
   const filteredSections = useMemo(() => {
@@ -13778,13 +14330,18 @@ function OutlineView({
     <section className="outline-shell">
       <div className="outline-head">
         <div className="outline-titlebar">
-          <span>Outline</span>
-          <small>{draft ? formatDraftTime(draft.createdAt) : 'Unsaved draft'} · {sections.length} sections · {strongCount} strong · {weakCount} needs work</small>
+          <span>{t('view.outline', lang)}</span>
+          <small>{t('outline.summary', lang, {
+            saved: draft ? formatDraftTime(draft.createdAt) : t('outline.unsavedDraft', lang),
+            sections: String(sections.length),
+            strong: String(strongCount),
+            weak: String(weakCount),
+          })}</small>
         </div>
         <div className="outline-tools">
           <ButtonGroup
             className="outline-filter"
-            aria-label="Outline filter"
+            aria-label={t('outline.filterAria', lang)}
             selectedKeys={new Set([outlineFilter])}
             disallowEmptySelection
             size="sm"
@@ -13793,8 +14350,8 @@ function OutlineView({
               if (next === 'all' || next === 'strong' || next === 'weak') setOutlineFilter(next)
             }}
           >
-            {(Object.keys(outlineFilterLabels) as OutlineFilter[]).map((filter) => (
-              <ButtonGroupItem key={filter} id={filter}>{outlineFilterLabels[filter]}</ButtonGroupItem>
+            {OUTLINE_FILTERS.map((filter) => (
+              <ButtonGroupItem key={filter} id={filter}>{outlineFilterLabel(filter, lang)}</ButtonGroupItem>
             ))}
           </ButtonGroup>
           <Button
@@ -13804,15 +14361,15 @@ function OutlineView({
             iconLeading={isRebuilding ? <span className="ai-inline-spinner" aria-hidden="true" /> : Bot}
             onPress={onRebuild}
           >
-            {isRebuilding ? 'Rebuilding…' : 'Rebuild'}
+            {isRebuilding ? t('outline.rebuilding', lang) : t('outline.rebuild', lang)}
           </Button>
           <Dropdown.Root>
             <Button color="tertiary" size="sm" iconLeading={ArrowUpFromLine}>
-              Export
+              {t('outline.export', lang)}
             </Button>
             <Dropdown.Popover className="w-44">
               <Dropdown.Menu
-                aria-label="Export outline"
+                aria-label={t('outline.exportAria', lang)}
                 onAction={(key) => {
                   if (key === 'markdown') onExportMarkdown()
                   if (key === 'html') onExportHtml()
@@ -13830,9 +14387,9 @@ function OutlineView({
       <div className="outline-list">
         {filteredSections.length === 0 ? (
           <div className="outline-empty">
-            <strong>No matching sections</strong>
+            <strong>{t('outline.noMatchingSections', lang)}</strong>
             <Button color="tertiary" size="sm" onPress={() => setOutlineFilter('all')}>
-              Show all
+              {t('outline.showAll', lang)}
             </Button>
           </div>
         ) : filteredSections.map((section, index) => (
@@ -13840,7 +14397,7 @@ function OutlineView({
             <button className="outline-title" type="button" onClick={() => onSelectIdea(section.idea.id)}>
               <span>{String(index + 1).padStart(2, '0')}</span>
               <strong>{section.title}</strong>
-              <small>{section.references.length} refs</small>
+              <small>{t('outline.refsCount', lang, { count: String(section.references.length) })}</small>
               <i className={`outline-strength outline-strength--${section.strength}`} />
             </button>
             <p>{section.summary}</p>
@@ -13848,7 +14405,7 @@ function OutlineView({
               {section.references.length > 0 ? (
                 <LinkedList
                   count={section.references.length}
-                  emptyLabel="Needs references"
+                  emptyLabel={t('slides.needsReferences', lang)}
                   limit={outlineReferenceLimit}
                   renderItems={(limit) => section.references.slice(0, limit).map((image) => (
                   <button key={image.id} type="button" onClick={() => onSelectImage(image.id)}>
@@ -13858,7 +14415,7 @@ function OutlineView({
                   ))}
                 />
               ) : (
-                <span className="missing-support">Needs references</span>
+                <span className="missing-support">{t('slides.needsReferences', lang)}</span>
               )}
             </div>
           </article>
@@ -13892,8 +14449,8 @@ function ProjectDiagnostics({
 
   if (diagnostics.length === 0) {
     return (
-      <div className="diagnostics-row" aria-label="Project diagnostics">
-        <span className="diagnostics-clear">Ready for review</span>
+      <div className="diagnostics-row" aria-label={t('outline.diagnostics.aria', lang)}>
+        <span className="diagnostics-clear">{t('outline.diagnostics.readyForReview', lang)}</span>
       </div>
     )
   }
@@ -13904,11 +14461,11 @@ function ProjectDiagnostics({
   const hiddenDiagnostics = diagnostics.slice(DIAGNOSTICS_VISIBLE_CHIP_LIMIT)
 
   return (
-    <div className="diagnostics-row" aria-label="Project diagnostics">
+    <div className="diagnostics-row" aria-label={t('outline.diagnostics.aria', lang)}>
       <span className="diagnostics-summary">
-        {diagnostics.length} issue{diagnostics.length === 1 ? '' : 's'}
-        {dangerCount > 0 ? ` · ${dangerCount} missing` : ''}
-        {warningCount > 0 ? ` · ${warningCount} weak` : ''}
+        {diagnostics.length === 1 ? t('outline.diagnostics.issue', lang, { count: '1' }) : t('outline.diagnostics.issues', lang, { count: String(diagnostics.length) })}
+        {dangerCount > 0 ? ` · ${t('outline.diagnostics.missing', lang, { count: String(dangerCount) })}` : ''}
+        {warningCount > 0 ? ` · ${t('outline.diagnostics.weak', lang, { count: String(warningCount) })}` : ''}
       </span>
       <div className="diagnostics-list">
         {visibleDiagnostics.map((diagnostic) => (
@@ -14093,6 +14650,7 @@ function ReferenceCropDialog({
   onReset: () => void
   onClose: () => void
 }) {
+  const lang = useLangStore((state) => state.lang)
   const [crop, setCrop] = useState({ x: 0, y: 0 })
   const [zoom, setZoom] = useState(1)
   // React Aria resolves its portal synchronously; this dialog's portal host
@@ -14138,13 +14696,13 @@ function ReferenceCropDialog({
     <UiKitPortalHost className="kira-uikit uikit-passthrough-host">
       {isPortalReady && <ModalOverlay isOpen onOpenChange={(isOpen) => !isOpen && onClose()} isDismissable>
         <Modal className="max-h-none bg-transparent shadow-none">
-          <Dialog className="crop-dialog" aria-label={`Crop ${image.title}`}>
+          <Dialog className="crop-dialog" aria-label={t('crop.dialogAria', lang, { title: image.title })}>
         <header className="crop-dialog-header">
           <span>
             <CropIcon size={14} />
-            Crop “{image.title}”
+            {t('crop.heading', lang, { title: image.title })}
           </span>
-          <Button color="tertiary" size="xs" iconLeading={X} aria-label="Close crop dialog" onPress={onClose} />
+          <Button color="tertiary" size="xs" iconLeading={X} aria-label={t('crop.close', lang)} onPress={onClose} />
         </header>
         <div className="crop-dialog-stage">
           <Cropper
@@ -14160,16 +14718,16 @@ function ReferenceCropDialog({
             }}
           />
         </div>
-        <p className="crop-dialog-hint">Drag to reframe, scroll or pinch to zoom. The original file never changes, reset anytime.</p>
+        <p className="crop-dialog-hint">{t('crop.hint', lang)}</p>
         <div className="dialog-actions crop-dialog-actions">
           <Button color="secondary" size="sm" onPress={onReset}>
-            Reset crop
+            {t('crop.resetCrop', lang)}
           </Button>
           <Button color="secondary" size="sm" onPress={onClose}>
-            Cancel
+            {t('common.cancel', lang)}
           </Button>
           <Button color="primary" size="sm" onPress={handleSave}>
-            Save crop
+            {t('crop.saveCrop', lang)}
           </Button>
         </div>
           </Dialog>
@@ -14189,12 +14747,13 @@ function ConfirmDeleteDialog({
   onCancel: () => void
   onConfirm: () => void
 }) {
+  const lang = useLangStore((state) => state.lang)
   return (
     <UiKitPortalHost className="kira-uikit uikit-passthrough-host">
       <ModalOverlay isOpen={pendingDelete != null} onOpenChange={(isOpen) => !isOpen && onCancel()} isDismissable>
         <Modal className="max-h-none bg-transparent shadow-none">
           {pendingDelete && (() => {
-            const deleteCopy = deleteDialogCopy(pendingDelete)
+            const deleteCopy = deleteDialogCopy(pendingDelete, lang)
             return (
               <Dialog
                 aria-describedby="delete-dialog-copy"
@@ -14208,7 +14767,7 @@ function ConfirmDeleteDialog({
                 </div>
                 <div className="dialog-actions">
                   <Button color="secondary" size="sm" onPress={onCancel}>
-                    Cancel
+                    {t('common.cancel', lang)}
                   </Button>
                   <Button color="secondary-destructive" size="sm" onPress={onConfirm}>
                     {deleteCopy.action}
@@ -14232,6 +14791,7 @@ function ProjectColorSummary({
   isOpen: boolean
   onToggle: () => void
 }) {
+  const lang = useLangStore((state) => state.lang)
   const tokens = projectColorTokens(appearance)
   const dots = [
     tokens.canvas,
@@ -14246,7 +14806,7 @@ function ProjectColorSummary({
       className={isOpen ? 'project-color-summary is-active' : 'project-color-summary'}
       type="button"
       aria-expanded={isOpen}
-      aria-label="Choose accent color scheme"
+      aria-label={t('app.chooseAccentScheme', lang)}
       onClick={onToggle}
     >
       <span className="project-color-dots" aria-hidden="true">
@@ -14255,8 +14815,8 @@ function ProjectColorSummary({
         ))}
       </span>
       <span>
-        <strong>Accent scheme</strong>
-        <small>{appearance.accentColor.toUpperCase()} · {tokens.mood} · canvas {tokens.canvas.toUpperCase()}</small>
+        <strong>{t('app.accentSchemeTitle', lang)}</strong>
+        <small>{appearance.accentColor.toUpperCase()} · {tokens.mood} · {t('app.accentSchemeCanvas', lang, { hex: tokens.canvas.toUpperCase() })}</small>
       </span>
       <ChevronRight size={14} className={isOpen ? 'project-color-summary-chevron is-open' : 'project-color-summary-chevron'} />
     </button>
@@ -14397,50 +14957,50 @@ function NodeProperties({
             </React.Fragment>
           ))
         ) : (
-          <span className="node-properties-empty">Properties</span>
+          <span className="node-properties-empty">{t('properties.heading', lang)}</span>
         )}
         <ChevronRight size={11} className={collapsed ? 'node-properties-chevron' : 'node-properties-chevron is-open'} aria-hidden="true" />
       </button>
       {!collapsed && (
         <dl className="node-properties-expanded">
           <div>
-            <dt>Importance</dt>
+            <dt>{t('properties.importance', lang)}</dt>
             <dd>{formatImportance(node.importance)}</dd>
           </div>
           {node.width && node.height && (
             <div>
-              <dt>Dimensions</dt>
+              <dt>{t('properties.dimensions', lang)}</dt>
               <dd>{node.width} x {node.height}</dd>
             </div>
           )}
           {typeof node.sizeBytes === 'number' && (
             <div>
-              <dt>Size</dt>
+              <dt>{t('properties.size', lang)}</dt>
               <dd>{formatBytes(node.sizeBytes)}</dd>
             </div>
           )}
           {node.mimeType && (
             <div>
-              <dt>Type</dt>
+              <dt>{t('properties.type', lang)}</dt>
               <dd>{formatMimeType(node.mimeType)}</dd>
             </div>
           )}
           {node.createdAt && (
             <div>
-              <dt>Created</dt>
-              <dd>{formatMetadataTime(node.createdAt)}</dd>
+              <dt>{t('properties.created', lang)}</dt>
+              <dd>{formatMetadataTime(node.createdAt, lang)}</dd>
             </div>
           )}
           {node.addedAt && (
             <div>
-              <dt>Added</dt>
-              <dd>{formatMetadataTime(node.addedAt)}</dd>
+              <dt>{t('properties.added', lang)}</dt>
+              <dd>{formatMetadataTime(node.addedAt, lang)}</dd>
             </div>
           )}
           {node.updatedAt && (
             <div>
-              <dt>Updated</dt>
-              <dd>{formatMetadataTime(node.updatedAt)}</dd>
+              <dt>{t('properties.updated', lang)}</dt>
+              <dd>{formatMetadataTime(node.updatedAt, lang)}</dd>
             </div>
           )}
         </dl>
@@ -14456,15 +15016,16 @@ function NodeVersionTimeline({
   versions: NodeVersionRecord[]
   onRestore: (versionId: string) => void
 }) {
+  const lang = useLangStore((state) => state.lang)
   return (
     <section className="inspector-card node-version-card">
       <div className="section-heading">
         <GitBranch size={14} />
-        Versions
+        {t('version.heading', lang)}
         <span>{versions.length}</span>
       </div>
       {versions.length === 0 ? (
-        <p className="empty-copy">No node versions yet</p>
+        <p className="empty-copy">{t('version.empty', lang)}</p>
       ) : (
         <div className="node-version-list">
           {versions.map((version) => (
@@ -14472,13 +15033,13 @@ function NodeVersionTimeline({
               <div>
                 <strong>v{version.versionNumber}</strong>
                 <span>{version.summary}</span>
-                <small>{formatNodeVersionMeta(version)}</small>
+                <small>{formatNodeVersionMeta(version, lang)}</small>
               </div>
-              <Tooltip title="Restore this version" delay={200}>
+              <Tooltip title={t('version.restore', lang)} delay={200}>
                 <Button
                   color="tertiary"
                   size="sm"
-                  aria-label={`Restore node version ${version.versionNumber}`}
+                  aria-label={t('version.restoreAria', lang, { number: String(version.versionNumber) })}
                   onPress={() => onRestore(version.id)}
                   iconLeading={<RotateCcw size={13} />}
                 />
@@ -14525,6 +15086,7 @@ function AskKiraDropdown({
   onExpandBranch: () => void
   onAskFreeform: () => void
 }) {
+  const lang = useLangStore((state) => state.lang)
   const [isOpen, setIsOpen] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
   const suggestions = kiraSuggestions[kind] ?? []
@@ -14554,15 +15116,15 @@ function AskKiraDropdown({
         className={isOpen ? 'ask-kira is-active' : 'ask-kira'}
         aria-haspopup="menu"
         aria-expanded={isOpen}
-        aria-label={`Ask Kira about ${title}`}
+        aria-label={t('node.askKiraAbout', lang, { title })}
         onClick={() => setIsOpen((open) => !open)}
       >
         <KiraMark size={12} state={isThinking ? 'thinking' : 'rest'} />
-        Ask Kira
+        {t('kira.askLabel', lang)}
         <ChevronDown size={11} aria-hidden="true" />
       </button>
       {isOpen && (
-        <div className="node-ask-kira-menu" role="menu" aria-label={`Ask Kira about ${title}`}>
+        <div className="node-ask-kira-menu" role="menu" aria-label={t('node.askKiraAbout', lang, { title })}>
           {suggestions.map((suggestion) => {
             const Icon = ASK_KIRA_ACTION_ICONS[suggestion.action]
             return (
@@ -14575,8 +15137,8 @@ function AskKiraDropdown({
               >
                 <Icon size={14} className="node-ask-kira-item-icon" aria-hidden="true" />
                 <span className="node-ask-kira-item-text">
-                  <span className="name">{suggestion.label}</span>
-                  <span className="why">{suggestion.why}</span>
+                  <span className="name">{t(`kiraSuggestion.${suggestion.id}.label`, lang)}</span>
+                  <span className="why">{t(`kiraSuggestion.${suggestion.id}.why`, lang)}</span>
                 </span>
               </button>
             )
@@ -14590,8 +15152,8 @@ function AskKiraDropdown({
           >
             <Sparkles size={14} className="node-ask-kira-item-icon" aria-hidden="true" />
             <span className="node-ask-kira-item-text">
-              <span className="name">Mở rộng nhánh</span>
-              <span className="why">Tạo 4-6 node con liên kết, undo được</span>
+              <span className="name">{t('node.expandBranch', lang)}</span>
+              <span className="why">{t('node.expandBranchWhy', lang)}</span>
             </span>
           </button>
           <span className="node-ask-kira-sep" aria-hidden="true" />
@@ -14603,7 +15165,7 @@ function AskKiraDropdown({
           >
             <MessagesSquare size={14} className="node-ask-kira-item-icon" aria-hidden="true" />
             <span className="node-ask-kira-item-text">
-              <span className="name">Hỏi câu khác...</span>
+              <span className="name">{t('node.askSomethingElse', lang)}</span>
             </span>
           </button>
         </div>
@@ -15264,32 +15826,32 @@ function workspacePortalTarget(): Element {
   return document.querySelector('.workspace') ?? themedPortalTarget()
 }
 
-function deleteDialogCopy(pendingDelete: PendingDelete) {
+function deleteDialogCopy(pendingDelete: PendingDelete, lang: Lang) {
   if (pendingDelete.type === 'link') {
     return {
-      title: 'Remove link?',
-      body: `Remove "${pendingDelete.title}" from the graph.`,
-      action: 'Remove',
+      title: t('deleteDialog.link.title', lang),
+      body: t('deleteDialog.link.body', lang, { title: pendingDelete.title }),
+      action: t('deleteDialog.link.action', lang),
     }
   }
   if (pendingDelete.type === 'diagram') {
     return {
-      title: 'Delete diagram?',
-      body: `Delete "${pendingDelete.title}" and its imported idea nodes from this project.`,
-      action: 'Delete',
+      title: t('deleteDialog.diagram.title', lang),
+      body: t('deleteDialog.diagram.body', lang, { title: pendingDelete.title }),
+      action: t('common.delete', lang),
     }
   }
   if (pendingDelete.type === 'image') {
     return {
-      title: 'Delete reference?',
-      body: `Delete "${pendingDelete.title}" and its links from this project.`,
-      action: 'Delete',
+      title: t('deleteDialog.image.title', lang),
+      body: t('deleteDialog.image.body', lang, { title: pendingDelete.title }),
+      action: t('common.delete', lang),
     }
   }
   return {
-    title: `Delete ${pendingDelete.type}?`,
-    body: `Delete "${pendingDelete.title}" from this project.`,
-    action: 'Delete',
+    title: t(`deleteDialog.${pendingDelete.type}.title`, lang),
+    body: t('deleteDialog.generic.body', lang, { title: pendingDelete.title }),
+    action: t('common.delete', lang),
   }
 }
 
@@ -15312,6 +15874,7 @@ function VersionHistoryDialog({
   onRestore: (versionId: string) => void
   onSaveVersion: () => void
 }) {
+  const lang = useLangStore((state) => state.lang)
   const [branchName, setBranchName] = useState('')
   const [isPortalReady, setIsPortalReady] = useState(false)
   const activeBranch = versionState.branches.find((branch) => branch.id === versionState.currentBranchId) ?? versionState.branches[0]
@@ -15336,13 +15899,16 @@ function VersionHistoryDialog({
             <Dialog aria-labelledby="version-history-title" className="version-dialog">
         <div className="version-dialog-header">
           <div>
-            <h2 id="version-history-title">Version History</h2>
-            <p>{versionState.branches.length} branch{versionState.branches.length === 1 ? '' : 'es'} · {versions.length} saved version{versions.length === 1 ? '' : 's'}</p>
+            <h2 id="version-history-title">{t('version.history.title', lang)}</h2>
+            <p>{t('version.history.summary', lang, {
+              branches: versionState.branches.length === 1 ? t('version.history.branch', lang, { count: '1' }) : t('version.history.branches', lang, { count: String(versionState.branches.length) }),
+              versions: versions.length === 1 ? t('version.history.savedVersion', lang, { count: '1' }) : t('version.history.savedVersions', lang, { count: String(versions.length) }),
+            })}</p>
           </div>
-          <Button className="p-0!" color="tertiary" size="xs" iconLeading={X} aria-label="Close version history" onPress={onClose} />
+          <Button className="p-0!" color="tertiary" size="xs" iconLeading={X} aria-label={t('version.history.close', lang)} onPress={onClose} />
         </div>
         <div className="version-branch-browser">
-          <aside className="version-branches" aria-label="Branches">
+          <aside className="version-branches" aria-label={t('version.history.branchesAria', lang)}>
             {versionState.branches.map((branch) => (
               <button
                 key={branch.id}
@@ -15352,46 +15918,46 @@ function VersionHistoryDialog({
               >
                 <GitBranch size={13} />
                 <span>{branch.name}</span>
-                <small>{branch.headVersionId ? shortVersionId(branch.headVersionId) : 'no head'}</small>
+                <small>{branch.headVersionId ? shortVersionId(branch.headVersionId) : t('version.history.noHead', lang)}</small>
               </button>
             ))}
             <form className="version-branch-form" onSubmit={submitBranch}>
               <InputBase
-                aria-label="New branch name"
+                aria-label={t('version.history.newBranchName', lang)}
                 size="sm"
                 wrapperClassName="version-branch-input"
-                placeholder="New branch"
+                placeholder={t('version.history.newBranch', lang)}
                 value={branchName}
                 onChange={(event) => setBranchName(event.target.value)}
               />
               {/* onPress, not type="submit": the kit Button does not submit a
                   form in WKWebView (see canvas-zero-submit). Enter still submits. */}
-              <Button className="p-0!" color="tertiary" size="xs" iconLeading={Plus} aria-label="Create branch" onPress={() => submitBranch()} />
+              <Button className="p-0!" color="tertiary" size="xs" iconLeading={Plus} aria-label={t('version.history.createBranch', lang)} onPress={() => submitBranch()} />
             </form>
           </aside>
           <section className="version-browser-panel">
             <div className="version-browser-toolbar">
               <div>
-                <strong>{activeBranch?.name ?? 'Branch'}</strong>
-                <span>{visibleVersions.length} version{visibleVersions.length === 1 ? '' : 's'}</span>
+                <strong>{activeBranch?.name ?? t('version.history.branchFallback', lang)}</strong>
+                <span>{visibleVersions.length === 1 ? t('version.history.version', lang, { count: '1' }) : t('version.history.versions', lang, { count: String(visibleVersions.length) })}</span>
               </div>
               <Button color="tertiary" size="sm" onPress={onSaveVersion}>
-                Save checkpoint
+                {t('version.history.saveCheckpoint', lang)}
               </Button>
             </div>
             <div className="version-list">
               {visibleVersions.length === 0 ? (
-                <p className="empty-state">No saved versions on this branch</p>
+                <p className="empty-state">{t('version.history.empty', lang)}</p>
               ) : (
                 visibleVersions.map((version) => (
                   <article key={version.id} className="version-row">
                     <div>
                       <strong>{version.label}</strong>
-                      <span>{formatVersionTime(version.createdAt)}</span>
+                      <span>{formatVersionTime(version.createdAt, lang)}</span>
                       <small>{formatVersionLineage(version)}</small>
                     </div>
                     <Button color="tertiary" size="sm" onPress={() => onRestore(version.id)}>
-                      Restore
+                      {t('version.restore', lang)}
                     </Button>
                   </article>
                 ))
@@ -15458,9 +16024,10 @@ function PaletteColorStrip({
   selectedIndex?: number
   onSelect?: (index: number) => void
 }) {
+  const lang = useLangStore((state) => state.lang)
   if (colors.length === 0) return null
   return (
-    <div className="palette-color-strip" aria-label="Color palette">
+    <div className="palette-color-strip" aria-label={t('palette.colorStripAria', lang)}>
       {colors.map((color, index) =>
         onSelect ? (
           <button
@@ -15496,13 +16063,14 @@ function PaletteColorEditor({
   onColorChange: (index: number, color: string) => void
   onColorRemove: (index: number) => void
 }) {
+  const lang = useLangStore((state) => state.lang)
   const [selectedIndex, setSelectedIndex] = useState(0)
   const activeIndex = Math.min(selectedIndex, Math.max(colors.length - 1, 0))
   return (
     <>
       <PaletteColorStrip colors={colors} selectedIndex={activeIndex} onSelect={setSelectedIndex} />
       <HexColorPicker color={colors[activeIndex] ?? '#84cdbc'} onChange={(color) => onColorChange(activeIndex, color)} />
-      <div className="palette-color-editor" aria-label="Palette colors">
+      <div className="palette-color-editor" aria-label={t('palette.colorsAria', lang)}>
         {colors.map((color, index) => (
           <div
             key={`${index}-${color}`}
@@ -15515,11 +16083,11 @@ function PaletteColorEditor({
                 propagation by default (PressEvent.shouldStopPropagation
                 defaults to true), so this kit Button's press never reaches
                 the row's onClick above. */}
-            <Tooltip title="Remove color" delay={200}>
+            <Tooltip title={t('palette.removeColor', lang)} delay={200}>
               <Button
                 color="tertiary"
                 size="sm"
-                aria-label={`Remove palette color ${index + 1}`}
+                aria-label={t('palette.removeColorAria', lang, { number: String(index + 1) })}
                 onPress={() => onColorRemove(index)}
                 iconLeading={<X size={12} />}
               />
@@ -15568,19 +16136,11 @@ function SectionHeader({
   )
 }
 
-// Local OCR/tag-refine status strings are free text, not a tagged union, so
-// failure is detected by matching the known failure copy those two callers
-// set — used to give the shared status line an error treatment instead of
-// blending in with the neutral "3 suggestions" case.
-const AI_STATUS_ERROR_STRINGS = new Set([
-  'OCR failed',
-  'Refine failed',
-  'Local model unavailable',
-  'OCR unavailable for this reference',
-])
-function isAiStatusError(status: string): boolean {
-  return AI_STATUS_ERROR_STRINGS.has(status)
-}
+// OCR/tag-refine status is now a stable code (kira/aiTagStatus.ts), not the
+// display copy itself (i18n sweep, 2026-11-11: the copy used to be matched
+// verbatim to decide the error style, which meant it could never be
+// translated). parseAiTagStatus turns the code into a translation key and
+// an isError flag at render time, in TagBlock below.
 
 function TagBlock({
   title,
@@ -15758,14 +16318,17 @@ function TagBlock({
           </div>
         </div>
       )}
-      {!collapsed && (ocrStatus || modelStatus) && (
-        <p className={[
-          'tag-status',
-          [ocrStatus, modelStatus].some((value) => value && isAiStatusError(value)) ? 'is-error' : '',
-        ].filter(Boolean).join(' ')}>
-          {[ocrStatus, modelStatus].filter(Boolean).join(' · ')}
-        </p>
-      )}
+      {!collapsed && (() => {
+        const infos = [parseAiTagStatus(ocrStatus), parseAiTagStatus(modelStatus)].filter(
+          (info): info is NonNullable<typeof info> => info !== null,
+        )
+        if (infos.length === 0) return null
+        return (
+          <p className={['tag-status', infos.some((info) => info.isError) ? 'is-error' : ''].filter(Boolean).join(' ')}>
+            {infos.map((info) => t(info.key, lang, info.vars)).join(' · ')}
+          </p>
+        )
+      })()}
     </section>
   )
 }
@@ -15790,6 +16353,7 @@ function PaletteBlock({
   onTogglePinned: () => void
   dragHandleProps?: React.HTMLAttributes<HTMLSpanElement>
 }) {
+  const lang = useLangStore((state) => state.lang)
   return (
     <section className="block-module">
       <SectionHeader
@@ -15800,12 +16364,12 @@ function PaletteBlock({
         dragHandleProps={dragHandleProps}
         tools={
           <span className="section-tools">
-            <Tooltip title={pinned ? 'Always shown on node' : 'Show on node'} delay={200}>
+            <Tooltip title={pinned ? t('sidePeek.tags.pin.pinned', lang) : t('sidePeek.tags.pin.show', lang)} delay={200}>
               <Button
                 color="tertiary"
                 size="sm"
                 className={pinned ? 'section-tool is-active' : 'section-tool'}
-                aria-label={pinned ? 'Always shown on node, click to hide' : 'Hidden on node, click to always show'}
+                aria-label={pinned ? t('sidePeek.tags.pin.pinnedAria', lang) : t('sidePeek.tags.pin.unpinnedAria', lang)}
                 onPress={onTogglePinned}
                 iconLeading={pinned ? <Eye size={12} /> : <EyeOff size={12} />}
               />
@@ -15818,7 +16382,7 @@ function PaletteBlock({
          extracted color as its own inline background plus the hex code, a
          color-preview/copy control rather than a labeled action — kept raw
          like the color-input exception in the task brief. */
-      <div className="palette-color-strip" aria-label="Extracted image colors">
+      <div className="palette-color-strip" aria-label={t('palette.extractedColors', lang)}>
         {image.palette.slice(0, 7).map((color, index) => (
           <button
             key={`${image.id}-palette-${index}-${color}`}
@@ -17130,7 +17694,7 @@ function formatEdgeNumber(value: number) {
   return Number(value.toFixed(3))
 }
 
-function buildProjectDiagnostics(ideas: Idea[], images: EvidenceImage[], links: EvidenceLink[]): ProjectDiagnostic[] {
+function buildProjectDiagnostics(ideas: Idea[], images: EvidenceImage[], links: EvidenceLink[], lang: Lang): ProjectDiagnostic[] {
   const diagnostics: ProjectDiagnostic[] = []
   const linkCountByIdea = new Map<string, number>()
   const linkCountByImage = new Map<string, number>()
@@ -17146,8 +17710,8 @@ function buildProjectDiagnostics(ideas: Idea[], images: EvidenceImage[], links: 
       const count = linkCountByIdea.get(idea.id) ?? 0
       diagnostics.push({
         id: `weak-idea-${idea.id}`,
-        label: 'Needs references',
-        meta: `${idea.title} · ${count}/2 refs`,
+        label: t('slides.needsReferences', lang),
+        meta: t('diagnostics.refsCount', lang, { title: idea.title, count: String(count) }),
         severity: 'warning',
         selection: { type: 'idea', id: idea.id },
       })
@@ -17158,7 +17722,7 @@ function buildProjectDiagnostics(ideas: Idea[], images: EvidenceImage[], links: 
     .forEach((image) => {
       diagnostics.push({
         id: `missing-thumb-${image.id}`,
-        label: 'Missing asset',
+        label: t('diagnostics.missingAsset', lang),
         meta: image.title,
         severity: 'danger',
         selection: { type: 'image', id: image.id },
@@ -17170,14 +17734,14 @@ function buildProjectDiagnostics(ideas: Idea[], images: EvidenceImage[], links: 
     .forEach((image) => {
       diagnostics.push({
         id: `unlinked-${image.id}`,
-        label: 'Unlinked reference',
+        label: t('diagnostics.unlinkedReference', lang),
         meta: image.title,
         severity: 'info',
         selection: { type: 'image', id: image.id },
       })
     })
 
-  diagnostics.push(...buildDuplicateCandidateDiagnostics(images))
+  diagnostics.push(...buildDuplicateCandidateDiagnostics(images, lang))
 
   const severityRank: Record<ProjectDiagnostic['severity'], number> = {
     danger: 0,
@@ -17187,7 +17751,7 @@ function buildProjectDiagnostics(ideas: Idea[], images: EvidenceImage[], links: 
   return diagnostics.sort((a, b) => severityRank[a.severity] - severityRank[b.severity] || a.meta.localeCompare(b.meta))
 }
 
-function buildDuplicateCandidateDiagnostics(images: EvidenceImage[]): ProjectDiagnostic[] {
+function buildDuplicateCandidateDiagnostics(images: EvidenceImage[], lang: Lang): ProjectDiagnostic[] {
   const diagnostics: ProjectDiagnostic[] = []
   const diagnosedPairs = new Set<string>()
   const duplicateGroups = new Map<string, EvidenceImage[]>()
@@ -17202,7 +17766,7 @@ function buildDuplicateCandidateDiagnostics(images: EvidenceImage[]): ProjectDia
     diagnosedPairs.add(pairKey)
     diagnostics.push({
       id: `duplicate-${key}`,
-      label: 'Duplicate candidates',
+      label: t('diagnostics.duplicateCandidates', lang),
       meta: group.slice(0, 2).map((image) => image.title).join(' / '),
       severity: 'info',
       selection: { type: 'image', id: group[0].id },
@@ -17222,8 +17786,8 @@ function buildDuplicateCandidateDiagnostics(images: EvidenceImage[]): ProjectDia
       diagnosedPairs.add(pairKey)
       diagnostics.push({
         id: `near-duplicate-${first.id}-${second.id}`,
-        label: 'Duplicate candidates',
-        meta: `${first.title} / ${second.title} · ${distance} bit diff`,
+        label: t('diagnostics.duplicateCandidates', lang),
+        meta: t('diagnostics.bitDiff', lang, { first: first.title, second: second.title, distance: String(distance) }),
         severity: 'info',
         selection: { type: 'image', id: first.id },
       })
@@ -17958,10 +18522,10 @@ function formatDraftTime(value: string) {
   return `Saved ${date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`
 }
 
-function formatVersionTime(value: string) {
+function formatVersionTime(value: string, lang: Lang) {
   const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return 'Saved version'
-  return date.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+  if (Number.isNaN(date.getTime())) return t('version.savedVersion', lang)
+  return date.toLocaleString(lang === 'vi' ? 'vi-VN' : 'en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 }
 
 function formatVersionLineage(version: ProjectVersionRecord) {
@@ -17971,13 +18535,13 @@ function formatVersionLineage(version: ProjectVersionRecord) {
   return `${branch} · ${trigger}${source}`
 }
 
-function formatNodeVersionMeta(version: NodeVersionRecord) {
+function formatNodeVersionMeta(version: NodeVersionRecord, lang: Lang) {
   const date = new Date(version.createdAt)
   const time = Number.isNaN(date.getTime())
-    ? 'Saved'
-    : date.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
-  const source = version.restoredFromId ? ` · from ${shortVersionId(version.restoredFromId)}` : ''
-  return `${time} · ${nodeVersionTriggerLabel(version.trigger)}${source}`
+    ? t('version.saved', lang)
+    : date.toLocaleString(lang === 'vi' ? 'vi-VN' : 'en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+  const source = version.restoredFromId ? ` · ${t('version.from', lang, { id: shortVersionId(version.restoredFromId) })}` : ''
+  return `${time} · ${nodeVersionTriggerLabel(version.trigger, lang)}${source}`
 }
 
 function formatBranchName(branchId: string) {
@@ -19641,15 +20205,18 @@ function formatNodeFieldName(field: string) {
     .replace(/^\w/, (letter) => letter.toUpperCase())
 }
 
-function nodeVersionTriggerLabel(trigger: NodeVersionTrigger) {
-  if (trigger === 'label_changed') return 'Renamed node'
-  if (trigger === 'score_updated') return 'Updated importance'
-  if (trigger === 'image_added') return 'Added image'
-  if (trigger === 'image_removed') return 'Removed image'
-  if (trigger === 'restore') return 'Restored node'
-  if (trigger === 'created') return 'Created node'
-  if (trigger === 'ai_change_accepted') return 'Accepted AI change'
-  return 'Edited node'
+function nodeVersionTriggerLabel(trigger: NodeVersionTrigger, lang: Lang) {
+  if (trigger === 'label_changed') return t('version.trigger.labelChanged', lang)
+  if (trigger === 'score_updated') return t('version.trigger.scoreUpdated', lang)
+  if (trigger === 'image_added') return t('version.trigger.imageAdded', lang)
+  if (trigger === 'image_removed') return t('version.trigger.imageRemoved', lang)
+  if (trigger === 'restore') return t('version.trigger.restore', lang)
+  if (trigger === 'created') return t('version.trigger.created', lang)
+  if (trigger === 'ai_change_accepted') return t('version.trigger.aiChangeAccepted', lang)
+  // user_edit, merge, split all read the same way — none of the three have
+  // their own distinct copy worth writing (merge/split aren't surfaced
+  // anywhere else in the UI yet).
+  return t('version.trigger.edited', lang)
 }
 
 function isIdeaNode(value: unknown): value is Idea {
