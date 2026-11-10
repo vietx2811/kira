@@ -27,7 +27,7 @@ KIRA brings references, thinking, structure, and presentation into one local-fir
 - Import images, folders, URLs, screenshots, and Eagle-style reference folders.
 - Arrange ideas, references, frames, palettes, diagrams, placeholders, and stickers.
 - Create links directly from node handles with smooth, readable paths.
-- Move, resize, group, crop, tag, and inspect objects without leaving the canvas.
+- Move, resize, group, crop, tag, and inspect objects without leaving the canvas; details open in a side-peek next to it.
 - Zoom with the wheel or trackpad and pan with the middle mouse button.
 
 ### One project, four views
@@ -42,6 +42,7 @@ KIRA brings references, thinking, structure, and presentation into one local-fir
 - Capture pages and images from Chrome or Safari.
 - Discover multiple images on the current page and filter by dimensions or format.
 - Send captures to a selected KIRA node or keep them in the inbox.
+- Find similar images on Pinterest from an image node, then keep or discard what you save in the side-peek’s Explore tray.
 - Show a clear “Open Kira App” state when the desktop app is not running.
 - Safari Extension is embedded directly inside `KIRA.app`.
 
