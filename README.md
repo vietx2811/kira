@@ -60,18 +60,12 @@ KIRA brings references, thinking, structure, and presentation into one local-fir
 KIRA 1.1.0 is currently released for Apple Silicon Macs.
 
 1. Download [`KIRA-1.1.0-macos-arm64.zip`](https://github.com/vietx2811/kira/releases/download/v1.1.0/KIRA-1.1.0-macos-arm64.zip).
-2. Extract the archive and open Terminal in the extracted folder.
-3. Sign the app for your current Mac:
+2. Extract the archive and double-click **`Install KIRA.command`**. It copies KIRA into `/Applications`, clears the download quarantine, signs the app, its native helpers, and the Safari extension for your Mac, then opens KIRA.
+3. Choose **Open the guided board** for a short interactive introduction.
 
-   ```bash
-   chmod +x sign-kira.sh
-   ./sign-kira.sh
-   ```
+If macOS blocks the installer because it is not notarized, open **System Settings → Privacy & Security** and click **Open Anyway**, or run `bash "Install KIRA.command"` in Terminal.
 
-4. Move `KIRA.app` into `/Applications`.
-5. Open KIRA and choose **Open the guided board** for a short interactive introduction.
-
-The included script creates an ad-hoc signature for use on the machine that runs it. It also supports a Developer ID identity; see [`packaging/macos/HUONG-DAN.md`](packaging/macos/HUONG-DAN.md). The public 1.1.0 release is not notarized by Apple.
+The installer creates an ad-hoc signature for use on the machine that runs it. It also supports a Developer ID identity; see [`packaging/macos/HUONG-DAN.md`](packaging/macos/HUONG-DAN.md). The public 1.1.0 release is not notarized by Apple.
 
 ### Basic workflow
 

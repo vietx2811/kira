@@ -17,6 +17,7 @@ All notable changes to KIRA are documented here.
 - Open Mermaid files or paste a diagram to draw it on the canvas.
 - A new node editor with a title field, properties row, bubble menu, and slash menu.
 - KIRA asks before closing a window with unsaved tabs.
+- A double-click installer, `Install KIRA.command`, installs KIRA into `/Applications` and signs the app, its native helpers, and the Safari extension.
 
 ### Changed
 
