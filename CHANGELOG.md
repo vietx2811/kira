@@ -21,6 +21,7 @@ All notable changes to KIRA are documented here.
 ### Changed
 
 - Settings, Library, the Kira panel, and workspace controls are rebuilt on Untitled UI React for consistent controls, focus, and keyboard behavior.
+- Panning and zooming large boards stays smooth: about 57 fps with 200 nodes, up from 17.
 - Captured images are downloaded and analyzed for real instead of trusting the page URL.
 - An opaque window shell replaces the translucent material for steadier contrast in light and dark mode.
 - Interface text in the side-peek, Explore, and Library is translated to Vietnamese.
