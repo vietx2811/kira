@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/vietx2811/kira/releases/tag/v1.1.0"><strong>Download KIRA 1.1.0</strong></a>
+  <a href="https://github.com/vietx2811/kira/releases/tag/v1.2.0"><strong>Download KIRA 1.2.0</strong></a>
   ·
   <a href="#quick-start">Quick start</a>
   ·
@@ -27,7 +27,7 @@ KIRA brings references, thinking, structure, and presentation into one local-fir
 - Import images, folders, URLs, screenshots, and Eagle-style reference folders.
 - Arrange ideas, references, frames, palettes, diagrams, placeholders, and stickers.
 - Create links directly from node handles with smooth, readable paths.
-- Move, resize, group, crop, tag, and inspect objects without leaving the canvas.
+- Move, resize, group, crop, tag, and inspect objects without leaving the canvas; details open in a side-peek next to it.
 - Zoom with the wheel or trackpad and pan with the middle mouse button.
 
 ### One project, four views
@@ -42,6 +42,7 @@ KIRA brings references, thinking, structure, and presentation into one local-fir
 - Capture pages and images from Chrome or Safari.
 - Discover multiple images on the current page and filter by dimensions or format.
 - Send captures to a selected KIRA node or keep them in the inbox.
+- Find similar images on Pinterest from an image node, then keep or discard what you save in the side-peek’s Explore tray.
 - Show a clear “Open Kira App” state when the desktop app is not running.
 - Safari Extension is embedded directly inside `KIRA.app`.
 
@@ -56,21 +57,15 @@ KIRA brings references, thinking, structure, and presentation into one local-fir
 
 ## Quick start
 
-KIRA 1.1.0 is currently released for Apple Silicon Macs.
+KIRA 1.2.0 is currently released for Apple Silicon Macs.
 
-1. Download [`KIRA-1.1.0-macos-arm64.zip`](https://github.com/vietx2811/kira/releases/download/v1.1.0/KIRA-1.1.0-macos-arm64.zip).
-2. Extract the archive and open Terminal in the extracted folder.
-3. Sign the app for your current Mac:
+1. Download [`KIRA-1.2.0-macos-arm64.zip`](https://github.com/vietx2811/kira/releases/download/v1.2.0/KIRA-1.2.0-macos-arm64.zip).
+2. Extract the archive and double-click **`Install KIRA.command`**. It copies KIRA into `/Applications`, clears the download quarantine, signs the app, its native helpers, and the Safari extension for your Mac, then opens KIRA.
+3. Choose **Open the guided board** for a short interactive introduction.
 
-   ```bash
-   chmod +x sign-kira.sh
-   ./sign-kira.sh
-   ```
+If macOS blocks the installer because it is not notarized, open **System Settings → Privacy & Security** and click **Open Anyway**, or run `bash "Install KIRA.command"` in Terminal.
 
-4. Move `KIRA.app` into `/Applications`.
-5. Open KIRA and choose **Open the guided board** for a short interactive introduction.
-
-The included script creates an ad-hoc signature for use on the machine that runs it. It also supports a Developer ID identity; see [`packaging/macos/HUONG-DAN.md`](packaging/macos/HUONG-DAN.md). The public 1.1.0 release is not notarized by Apple.
+The installer creates an ad-hoc signature for use on the machine that runs it. It also supports a Developer ID identity; see [`packaging/macos/HUONG-DAN.md`](packaging/macos/HUONG-DAN.md). The public 1.2.0 release is not notarized by Apple.
 
 ### Basic workflow
 
@@ -144,7 +139,7 @@ docs/            Architecture, research, and design documentation
 
 ## Release information
 
-- Version: **1.1.0**
+- Version: **1.2.0**
 - Developer: **VX Studio**
 - Bundle identifier: `vxstudio.kira`
 - Platform: macOS Apple Silicon
