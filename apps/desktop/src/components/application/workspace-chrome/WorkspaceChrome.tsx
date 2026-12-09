@@ -33,6 +33,8 @@ type LibraryPanelMode = 'images' | 'ideas' | 'links' | 'canvas'
  * ship an app-navigation primitive in this checkout, and those constraints
  * are specific to KIRA's desktop canvas shell.
  */
+type TFn = (key: string, vars?: Record<string, string>) => string
+
 export function WorkspaceChrome({
   activeView,
   isLibraryCollapsed,
@@ -42,6 +44,7 @@ export function WorkspaceChrome({
   saveLabel,
   setActiveView,
   viewLabels,
+  t,
   onImportProject,
   onNewProject,
   onOpenProject,
@@ -60,6 +63,7 @@ export function WorkspaceChrome({
   saveLabel: string
   setActiveView: (view: WorkspaceView) => void
   viewLabels: Record<WorkspaceView, string>
+  t: TFn
   onImportProject: (file: File) => void
   onNewProject: () => void
   onOpenProject: () => void
@@ -78,13 +82,13 @@ export function WorkspaceChrome({
     { label: 'Outline', icon: ListTree },
   ]
   const sources: { mode: LibraryPanelMode; label: string; icon: typeof ImageIcon }[] = [
-    { mode: 'images', label: 'Images', icon: ImageIcon },
-    { mode: 'ideas', label: 'Ideas', icon: Lightbulb },
-    { mode: 'links', label: 'Links', icon: Workflow },
+    { mode: 'images', label: t('library.panel.images'), icon: ImageIcon },
+    { mode: 'ideas', label: t('library.panel.ideas'), icon: Lightbulb },
+    { mode: 'links', label: t('library.panel.links'), icon: Workflow },
     // bố cục 2026-11-10: Canvas Info moved off the topbar's own button
     // (SlidersHorizontal, formerly "Open project settings") into this same
     // rail group, as a fourth library-drawer panel mode.
-    { mode: 'canvas', label: 'Canvas', icon: SlidersHorizontal },
+    { mode: 'canvas', label: t('library.panel.canvas'), icon: SlidersHorizontal },
   ]
 
   return (
@@ -118,7 +122,7 @@ export function WorkspaceChrome({
       <aside
         className="system-sidebar"
         data-tauri-drag-region
-        aria-label="Workspace"
+        aria-label={t('workspace.aria')}
         onDoubleClick={onWindowMaximize}
         onPointerDown={onWindowDrag}
       >
@@ -128,11 +132,11 @@ export function WorkspaceChrome({
           </div>
         </div>
 
-        <div className="sidebar-source-group" aria-label="Content sources">
+        <div className="sidebar-source-group" aria-label={t('workspace.contentSources')}>
           {sources.map(({ mode, label, icon: Icon }) => {
             const selected = !isLibraryCollapsed && libraryPanelMode === mode
             return (
-              <Tooltip key={mode} title={selected ? `Close ${label}` : `Open ${label}`} placement="right" delay={200}>
+              <Tooltip key={mode} title={selected ? t('workspace.closePanel', { label }) : t('workspace.openPanel', { label })} placement="right" delay={200}>
                 <Button
                   className={[
                     'workspace-chrome-button p-0!',
@@ -141,7 +145,7 @@ export function WorkspaceChrome({
                   color="tertiary"
                   size="xs"
                   iconLeading={Icon}
-                  aria-label={selected ? `Close ${label}` : `Open ${label}`}
+                  aria-label={selected ? t('workspace.closePanel', { label }) : t('workspace.openPanel', { label })}
                   aria-pressed={selected}
                   onPress={() => {
                     if (selected) {
@@ -157,20 +161,20 @@ export function WorkspaceChrome({
           })}
         </div>
 
-        <div className="sidebar-app-actions" aria-label="File actions">
-          <Tooltip title="Import" placement="right" delay={200}>
+        <div className="sidebar-app-actions" aria-label={t('workspace.fileActions')}>
+          <Tooltip title={t('workspace.import')} placement="right" delay={200}>
             <Button
               className="workspace-file-button p-0!"
               color="tertiary"
               size="xs"
               iconLeading={ArrowDownToLine}
-              aria-label="Import project"
+              aria-label={t('workspace.importProject')}
               onPress={() => importInput.current?.click()}
             />
           </Tooltip>
           <input
             ref={importInput}
-            aria-label="Import project file"
+            aria-label={t('workspace.importProjectFile')}
             className="file-input"
             accept="application/json"
             type="file"
@@ -180,10 +184,10 @@ export function WorkspaceChrome({
               event.target.value = ''
             }}
           />
-          <div className="workspace-file-actions" aria-label="File tools">
+          <div className="workspace-file-actions" aria-label={t('workspace.fileTools')}>
             {[
-              { label: 'New', icon: FilePlus2, onPress: onNewProject, isDisabled: false },
-              { label: 'Open', icon: FolderOpen, onPress: onOpenProject, isDisabled: !isTauriRuntime },
+              { label: t('workspace.new'), icon: FilePlus2, onPress: onNewProject, isDisabled: false },
+              { label: t('workspace.open'), icon: FolderOpen, onPress: onOpenProject, isDisabled: !isTauriRuntime },
               { label: saveLabel, icon: Save, onPress: onSaveProject, isDisabled: false },
             ].map(({ label, icon, onPress, isDisabled }) => (
               <Tooltip key={label} title={label} placement="right" delay={200} isDisabled={isDisabled}>
@@ -199,7 +203,7 @@ export function WorkspaceChrome({
               </Tooltip>
             ))}
           </div>
-          <Tooltip title="Settings" placement="right" delay={200}>
+          <Tooltip title={t('workspace.settings')} placement="right" delay={200}>
             <Button
               className={[
                 'workspace-file-button workspace-settings-button p-0!',
@@ -208,7 +212,7 @@ export function WorkspaceChrome({
               color="tertiary"
               size="xs"
               iconLeading={Settings}
-              aria-label="Open Settings"
+              aria-label={t('workspace.openSettings')}
               aria-pressed={isSettingsOpen}
               onPress={onOpenSettings}
             />

@@ -21,20 +21,29 @@ import { SettingsAiProvidersTab, type ModelSettings } from './SettingsAiProvider
 import { SettingsAdvancedTab } from './SettingsAdvancedTab'
 
 type SettingsTabId = 'general' | 'capture' | 'ai' | 'advanced'
+type TFn = (key: string, vars?: Record<string, string>) => string
 
-const settingsSections: { id: SettingsTabId; label: string }[] = [
-  { id: 'general', label: 'General' },
-  { id: 'capture', label: 'Capture' },
-  { id: 'ai', label: 'AI' },
-  { id: 'advanced', label: 'Advanced' },
-]
+function settingsSections(t: TFn): { id: SettingsTabId; label: string }[] {
+  return [
+    { id: 'general', label: t('settings.tab.general') },
+    { id: 'capture', label: t('settings.tab.capture') },
+    { id: 'ai', label: t('settings.tab.ai') },
+    { id: 'advanced', label: t('settings.tab.advanced') },
+  ]
+}
 
 // aiSettingsStatus is a free-text line shared by secret save/delete, provider
 // test, and model-list calls — this keyword sniff is how the status pill
 // tells a failure apart from a routine result without each call site having
-// to also thread a separate ok/error flag through.
+// to also thread a separate ok/error flag through. The English branch still
+// matters even with lang=vi: a caught error's own message (Tauri/native,
+// JS Error) is never translated (i18n sweep, 2026-11-11 — see
+// UI_STRINGS['status.*']), so it stays in whatever language it threw in and
+// keeps matching here; "thất bại" is this sweep's own synthesized Vietnamese
+// failure copy (status.secretSaveFailed and siblings), added so the badge
+// doesn't go back to plain gray just because the UI language changed.
 function isLikelySettingsError(status: string): boolean {
-  return /fail|error|not signed in/i.test(status)
+  return /fail|error|not signed in|thất bại/i.test(status)
 }
 
 /**
@@ -97,6 +106,7 @@ export function SettingsView({
   railIconMode,
   setRailIconMode,
   T,
+  t,
   onActiveProviderChange,
   onProviderAdd,
   onProviderChange,
@@ -135,6 +145,7 @@ export function SettingsView({
   railIconMode: 'color' | 'mono'
   setRailIconMode: (mode: 'color' | 'mono') => void
   T: ComponentType<{ k: string }>
+  t: TFn
   onActiveProviderChange: (providerId: string) => void
   onProviderAdd: (type: Exclude<AiProviderType, 'apple_foundation'>) => void
   onProviderChange: (providerId: string, patch: Partial<Pick<AiProviderProfile, 'name' | 'baseUrl' | 'model' | 'authMode'>>) => void
@@ -176,7 +187,7 @@ export function SettingsView({
     <UiKitPortalHost className="kira-uikit">
       {isPortalReady && <ModalOverlay isOpen onOpenChange={(isOpen) => !isOpen && onClose()} isDismissable>
         <Modal className="h-[min(720px,calc(100vh-32px))] w-[min(980px,calc(100vw-32px))] max-w-none overflow-hidden border border-secondary">
-          <Dialog aria-label="Settings" className="flex h-full w-full overflow-hidden">
+          <Dialog aria-label={t('settings.dialogAria')} className="flex h-full w-full overflow-hidden">
           <FocusDialogOnMount />
           <Tabs
             selectedKey={activeSettingsTab}
@@ -187,22 +198,22 @@ export function SettingsView({
             <TabList
               orientation="vertical"
               type="line"
-              aria-label="Settings sections"
+              aria-label={t('settings.sectionsAria')}
               className="w-44 shrink-0 gap-0.5 overflow-y-auto border-r border-secondary p-2"
             >
-              {settingsSections.map((section) => (
+              {settingsSections(t).map((section) => (
                 <Tab key={section.id} id={section.id} label={section.label} className="w-full justify-start" />
               ))}
             </TabList>
 
             <div className="min-w-0 flex-1 overflow-y-auto p-4">
               <div className="mb-4 flex items-start justify-between gap-4">
-                <h2 className="text-lg font-semibold text-primary">{settingsSections.find((section) => section.id === activeSettingsTab)?.label}</h2>
+                <h2 className="text-lg font-semibold text-primary">{settingsSections(t).find((section) => section.id === activeSettingsTab)?.label}</h2>
                 <div className="flex items-center gap-2">
                   <Badge color={isLikelySettingsError(status) ? 'error' : 'gray'} size="sm" className="max-w-70 truncate">
                     {status}
                   </Badge>
-                  <Button color="tertiary" size="sm" iconLeading={X} onPress={onClose} aria-label="Close settings" />
+                  <Button color="tertiary" size="sm" iconLeading={X} onPress={onClose} aria-label={t('settings.close')} />
                 </div>
               </div>
 
@@ -222,6 +233,7 @@ export function SettingsView({
                   railIconMode={railIconMode}
                   setRailIconMode={setRailIconMode}
                   T={T}
+                  t={t}
                 />
               </TabPanel>
 
@@ -234,7 +246,7 @@ export function SettingsView({
                   pinterestConnectionStatus={pinterestConnectionStatus}
                   onOpenPinterestLogin={onOpenPinterestLogin}
                   lang={lang}
-                  T={T}
+                  t={t}
                 />
               </TabPanel>
 
@@ -252,6 +264,8 @@ export function SettingsView({
                   onProviderTest={onProviderTest}
                   onProviderModelsList={onProviderModelsList}
                   onProviderTaskToggle={onProviderTaskToggle}
+                  lang={lang}
+                  t={t}
                 />
               </TabPanel>
 
@@ -263,6 +277,7 @@ export function SettingsView({
                   billingSeparatedCount={billingSeparatedCount}
                   onWelcomeOpen={onWelcomeOpen}
                   onOnboardingReset={onOnboardingReset}
+                  t={t}
                 />
               </TabPanel>
             </div>

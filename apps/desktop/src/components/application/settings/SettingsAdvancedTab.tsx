@@ -17,6 +17,8 @@ function Chip({ icon: Icon, children }: { icon: typeof Check; children: React.Re
   )
 }
 
+type TFn = (key: string, vars?: Record<string, string>) => string
+
 export function SettingsAdvancedTab({
   taskRoutes,
   storedSecretCount,
@@ -24,6 +26,7 @@ export function SettingsAdvancedTab({
   billingSeparatedCount,
   onWelcomeOpen,
   onOnboardingReset,
+  t,
 }: {
   taskRoutes: AiTaskRoute[]
   storedSecretCount: number
@@ -31,6 +34,7 @@ export function SettingsAdvancedTab({
   billingSeparatedCount: number
   onWelcomeOpen: () => void
   onOnboardingReset: () => void
+  t: TFn
 }) {
   return (
     <section className="flex flex-col gap-4">
@@ -40,16 +44,16 @@ export function SettingsAdvancedTab({
           (DESIGN.md §5 One Density Rule / No-Nested-Card Rule). */}
       <details className="border-y border-secondary py-4" open>
         <summary className="flex cursor-pointer items-center justify-between gap-2">
-          <h3 className="text-md font-semibold text-primary">Advanced</h3>
-          <span className="text-sm text-tertiary">Routing, secrets, usage, onboarding</span>
+          <h3 className="text-md font-semibold text-primary">{t('settings.tab.advanced')}</h3>
+          <span className="text-sm text-tertiary">{t('settings.advanced.subtitle')}</span>
         </summary>
 
         <div className="mt-4 flex flex-col gap-2 border-t border-secondary pt-4">
           <div className="flex items-center justify-between">
-            <h4 className="text-sm font-semibold text-secondary">Routing preview</h4>
-            <span className="text-xs text-tertiary">{taskRoutes.length} tasks</span>
+            <h4 className="text-sm font-semibold text-secondary">{t('settings.advanced.routingPreview')}</h4>
+            <span className="text-xs text-tertiary">{t('settings.advanced.tasksCount', { count: String(taskRoutes.length) })}</span>
           </div>
-          <div className="flex flex-col gap-1.5" aria-label="AI task routing preview">
+          <div className="flex flex-col gap-1.5" aria-label={t('settings.advanced.routingPreviewAria')}>
             {taskRoutes.map((route) => (
               <div className="flex items-center gap-3 text-sm" key={route.task}>
                 <span className="w-40 shrink-0 text-tertiary">{aiTaskLabels[route.task]}</span>
@@ -62,42 +66,42 @@ export function SettingsAdvancedTab({
 
         <div className="mt-4 flex flex-col gap-2 border-t border-secondary pt-4" id="settings-secrets">
           <div className="flex items-center justify-between">
-            <h4 className="text-sm font-semibold text-secondary">Secrets</h4>
-            <span className="text-xs text-tertiary">{storedSecretCount} stored</span>
+            <h4 className="text-sm font-semibold text-secondary">{t('settings.advanced.secrets')}</h4>
+            <span className="text-xs text-tertiary">{t('settings.advanced.secretsStored', { count: String(storedSecretCount) })}</span>
           </div>
           <ChipGrid>
             <Chip icon={Check}>macOS Keychain</Chip>
-            <Chip icon={ShieldCheck}>No browser tokens</Chip>
+            <Chip icon={ShieldCheck}>{t('settings.advanced.noBrowserTokens')}</Chip>
             <Chip icon={Database}>
-              {storedSecretCount}/{remoteProviderCount} remote
+              {t('settings.advanced.remoteCount', { stored: String(storedSecretCount), total: String(remoteProviderCount) })}
             </Chip>
           </ChipGrid>
         </div>
 
         <div className="mt-4 flex flex-col gap-2 border-t border-secondary pt-4">
           <div className="flex items-center justify-between">
-            <h4 className="text-sm font-semibold text-secondary">Usage</h4>
-            <span className="text-xs text-tertiary">{billingSeparatedCount} API billed</span>
+            <h4 className="text-sm font-semibold text-secondary">{t('settings.advanced.usage')}</h4>
+            <span className="text-xs text-tertiary">{t('settings.advanced.apiBilled', { count: String(billingSeparatedCount) })}</span>
           </div>
           <ChipGrid>
-            <Chip icon={Bot}>Bring your own API key</Chip>
-            <Chip icon={Sparkles}>Local-first fallback</Chip>
-            <Chip icon={Check}>No subscription passthrough</Chip>
+            <Chip icon={Bot}>{t('settings.advanced.byok')}</Chip>
+            <Chip icon={Sparkles}>{t('settings.advanced.localFirstFallback')}</Chip>
+            <Chip icon={Check}>{t('settings.advanced.noSubscriptionPassthrough')}</Chip>
           </ChipGrid>
         </div>
 
         <div className="mt-4 flex flex-col gap-2 border-t border-secondary pt-4">
           <div className="flex items-center justify-between">
-            <h4 className="text-sm font-semibold text-secondary">Onboarding</h4>
-            <span className="text-xs text-tertiary">Replay / reset</span>
+            <h4 className="text-sm font-semibold text-secondary">{t('settings.advanced.onboarding')}</h4>
+            <span className="text-xs text-tertiary">{t('settings.advanced.replayReset')}</span>
           </div>
-          <p className="text-sm text-tertiary">Replay first-run setup for AI providers, local fallback, and browser capture.</p>
+          <p className="text-sm text-tertiary">{t('settings.advanced.onboardingHint')}</p>
           <div className="flex gap-2">
             <Button color="tertiary" size="sm" onPress={onWelcomeOpen}>
-              Open Welcome.kira
+              {t('settings.advanced.openWelcome')}
             </Button>
             <Button color="tertiary" size="sm" onPress={onOnboardingReset}>
-              Reset onboarding
+              {t('settings.advanced.resetOnboarding')}
             </Button>
           </div>
         </div>
