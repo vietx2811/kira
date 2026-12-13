@@ -70,6 +70,7 @@ import { newIdeaDefaults, resolveIdeaFaceDisplay } from './kira/newIdea'
 import { visibleCanvasAreaCenterPercent } from './kira/visibleCanvasCenter'
 import { findOpenSlotNearAnchor, type PlacedPoint } from './kira/placeNode'
 import { withTimeout } from './kira/invokeTimeout'
+import { createMcpBoardContext } from './kira/mcpBoardContext'
 import { aiTagSuggestionsCode, parseAiTagStatus } from './kira/aiTagStatus'
 import { MermaidPreview } from './components/application/mermaid/MermaidPreview'
 import { layerFlowchart, parseMermaidFlowchart } from './kira/mermaid/parseMermaid'
@@ -1486,6 +1487,7 @@ const UI_STRINGS: Record<string, { en: string; vi: string }> = {
   'status.aiGenerationFailed': { en: 'AI generation failed', vi: 'AI tạo nội dung thất bại' },
   'status.signInToCodex': { en: 'Sign in to Codex (ChatGPT) to run this AI task, then try again.', vi: 'Đăng nhập Codex (ChatGPT) để chạy việc AI này, rồi thử lại.' },
   'status.kiraProposedSubIdeas': { en: 'Kira: proposed {count} sub-ideas for "{title}" — review in {needsYou}', vi: 'Kira: đã đề xuất {count} ý con cho "{title}", xem ở {needsYou}' },
+  'status.mcpProposedIdea': { en: 'MCP client proposed "{title}", review in {needsYou}', vi: 'Client MCP đã đề xuất "{title}", xem ở {needsYou}' },
   'status.signInToCodexInSettings': { en: '{provider}: sign in to Codex in Settings to continue', vi: '{provider}: hãy đăng nhập Codex trong Cài đặt để tiếp tục' },
   'status.kiraPrefixed': { en: 'Kira: {status}', vi: 'Kira: {status}' },
   'status.kiraCouldNotComplete': { en: 'Kira could not complete that.', vi: 'Kira chưa làm xong việc này.' },
@@ -1899,6 +1901,55 @@ const useConnectionsStore = create<PinterestConnectionsState & { setPinterestSta
     },
   }),
 )
+
+/**
+ * MCP server (docs/design/mcp-server-contract.md §4): state/handlers for
+ * Settings (§7, UI/UX's to build) to drive the on/off toggle and show the
+ * port + token. Not persisted to localStorage, unlike useConnectionsStore
+ * above — the contract requires the token live in memory only (§3.2: "Never
+ * written to disk, never logged. Cleared when the server stops."); a
+ * backend restart (or losing this store on reload) always means the server
+ * is actually off too, so there is nothing valid to rehydrate anyway.
+ */
+export type McpServerInfo = {
+  enabled: boolean
+  port: number | null
+  token: string | null
+}
+
+const useMcpServerStore = create<McpServerInfo & { setStatus: (info: McpServerInfo) => void }>()((set) => ({
+  enabled: false,
+  port: null,
+  token: null,
+  setStatus: (info) => set(info),
+}))
+
+async function startMcpServer(): Promise<McpServerInfo> {
+  const info = await invoke<McpServerInfo>('start_mcp_server')
+  useMcpServerStore.getState().setStatus(info)
+  return info
+}
+
+async function stopMcpServer(): Promise<void> {
+  await invoke<void>('stop_mcp_server')
+  // Mirrors §3.2's "Cleared when the server stops" rather than waiting on a
+  // get_mcp_server_status round-trip: stop_mcp_server only resolves once the
+  // native side has actually torn the listener down (§3.4's bounded join),
+  // so by the time this line runs the real state already matches.
+  useMcpServerStore.getState().setStatus({ enabled: false, port: null, token: null })
+}
+
+/** Safe to call repeatedly (e.g. Settings re-reading it on mount) — never
+    rotates the token, only reports current state (contract §4). */
+async function refreshMcpServerStatus(): Promise<McpServerInfo> {
+  const info = await invoke<McpServerInfo>('get_mcp_server_status')
+  useMcpServerStore.getState().setStatus(info)
+  return info
+}
+
+async function buildMcpClientConfig(target: 'claude_desktop' | 'claude_code_cli'): Promise<string> {
+  return invoke<string>('build_mcp_client_config', { target })
+}
 
 const KIRA_PANEL_MIN_WIDTH = 320
 const KIRA_PANEL_MAX_WIDTH = 480
@@ -2324,6 +2375,12 @@ type KiraDevApi = {
   // same handleKiraCapture a real capture would, for browser-preview
   // verification of the discovery-anchor tray without a Tauri runtime.
   simulateCapture: (overrides?: Partial<KiraCapturePayload>) => void
+  // MCP server (contract §6.2): the real path is a native event
+  // (kira:mcp-propose-idea) emitted by the Rust MCP server, native-only —
+  // this calls the same handleMcpProposeIdea a real propose_idea tool call
+  // would, for browser-preview verification without a Tauri runtime or a
+  // running MCP server.
+  simulateMcpProposeIdea: (overrides?: Partial<McpProposeIdeaPayload>) => void
 }
 
 type KiraWindow = Window & {
@@ -3501,6 +3558,15 @@ function FileWorkspace({
     () => createKiraCaptureContext(projectPackage, ideas, images, palettes, diagrams, placeholders),
     [diagrams, ideas, images, palettes, placeholders, projectPackage],
   )
+  // MCP server (contract §6.1): same cached-push shape as captureContext
+  // above, for a different consumer (the MCP tool handlers' synchronous
+  // read instead of the capture server's /context). Passing projectTitle
+  // alone rather than the whole projectMetadata object keeps
+  // createMcpBoardContext's signature minimal to what it actually uses.
+  const mcpBoardContext = useMemo(
+    () => createMcpBoardContext(projectMetadata.title, ideas, images, palettes, diagrams, placeholders),
+    [diagrams, ideas, images, palettes, placeholders, projectMetadata.title],
+  )
   const visibleImages = useMemo(
     () => filterImages(images, searchQuery, selectedTag, sortMode),
     [images, searchQuery, selectedTag, sortMode],
@@ -3754,6 +3820,23 @@ function FileWorkspace({
     void updateNativeCaptureContext(captureContext).catch(() => undefined)
   }, [isActive, captureContext])
 
+  // MCP server (contract §6.1): debounced push into Rust-held state so the
+  // MCP tool handlers (read_board_summary/search_board/read_node) read a
+  // synchronous cache instead of round-tripping to this possibly-unfocused
+  // window. Gated on isMcpServerEnabled so there is zero work (no timer, no
+  // invoke) while the feature is off — matching "mặc định tắt nghĩa là
+  // không làm gì, không chỉ không lắng nghe."
+  const isMcpServerEnabled = useMcpServerStore((state) => state.enabled)
+  useEffect(() => {
+    if (!isActive) return
+    if (!isTauriRuntime()) return
+    if (!isMcpServerEnabled) return
+    const timer = window.setTimeout(() => {
+      void invoke('update_mcp_board_context', { boardJson: JSON.stringify(mcpBoardContext) }).catch(() => undefined)
+    }, 800)
+    return () => window.clearTimeout(timer)
+  }, [isActive, isMcpServerEnabled, mcpBoardContext])
+
   // App-wide provider/extension status checks — running them once from the
   // active tab is enough; every background tab redoing the same check on
   // mount would just be wasted native calls.
@@ -3779,6 +3862,37 @@ function FileWorkspace({
       const capture = parseKiraCapturePayload(event.payload)
       if (!capture) return
       handleKiraCapture(capture)
+    }).then((cleanup) => {
+      if (disposed) {
+        cleanup()
+        return
+      }
+      unlisten = cleanup
+    })
+
+    return () => {
+      disposed = true
+      unlisten?.()
+    }
+  }, [isActive])
+
+  // MCP server (contract §6.2): routed to whichever tab is active, same rule
+  // as kira:capture just above — an MCP proposal isn't about a specific open
+  // tab, it's about whichever board §6.1's cache was built from, which is
+  // also whichever tab is active. Not gated on isMcpServerEnabled: the
+  // native side only ever emits this in response to a real propose_idea tool
+  // call, which can't happen while the server itself is off, so there is
+  // nothing extra to check here.
+  useEffect(() => {
+    if (!isActive) return
+    if (!isTauriRuntime()) return
+
+    let unlisten: (() => void) | undefined
+    let disposed = false
+    void listen<string>('kira:mcp-propose-idea', (event) => {
+      const proposal = parseMcpProposeIdeaPayload(event.payload)
+      if (!proposal) return
+      handleMcpProposeIdea(proposal)
     }).then((cleanup) => {
       if (disposed) {
         cleanup()
@@ -4067,6 +4181,15 @@ function FileWorkspace({
           title: `Dev capture ${Date.now()}`,
           source: 'https://www.pinterest.com/pin/dev-capture/',
           capturedAt: nowIso(),
+          ...overrides,
+        })
+      },
+      simulateMcpProposeIdea(overrides) {
+        handleMcpProposeIdea({
+          title: `Dev MCP idea ${Date.now()}`,
+          content: 'Dev test content proposed via MCP.',
+          anchorNodeId: null,
+          anchorNodeKind: null,
           ...overrides,
         })
       },
@@ -4436,6 +4559,65 @@ function FileWorkspace({
         ? t('status.addedAndSkipped', lang, { added: String(addedCount), skipped: String(skippedCount) })
         : fallbackStatus,
     )
+  }
+
+  // MCP server (contract §6.2, §5.4): builds the same four-object
+  // create-nodes-batch-of-one shape proposeTestBatch's dev hook and
+  // expandNodeIntoBranches both build, status 'pending' — so this lands in
+  // "Cần bạn" for review and never touches the canvas directly (contract
+  // §2's hard constraint). providerType reuses 'apple_foundation' the same
+  // placeholder way the dev-test hook does (there is no real provider to
+  // name); modelLabel is what actually says "MCP client" to the reviewer.
+  // anchorNodeId is re-resolved against current state here rather than
+  // trusting anchorNodeKind from the payload, same reasoning as
+  // keepPendingCapture's own fresh re-resolve: the id could be stale by the
+  // time this event lands, and resolveGraphNodeRef finds the real node (or
+  // null) regardless of what kind the payload thought it was.
+  function handleMcpProposeIdea(proposal: McpProposeIdeaPayload) {
+    const anchor = proposal.anchorNodeId
+      ? resolveGraphNodeRef(proposal.anchorNodeId, ideas, images, palettes, diagrams, placeholders)
+      : null
+    const now = nowIso()
+    const runId = crypto.randomUUID()
+    const threadId = crypto.randomUUID()
+    const changeSetId = crypto.randomUUID()
+    const itemId = crypto.randomUUID()
+    const position = anchor ? arcPositionsAroundSource(anchor, 1)[0] : { x: 50, y: 50 }
+    const nodeId = `idea-mcp-${Date.now()}`
+    const item: AiCreateNodesBatchItem = {
+      kind: 'create-nodes-batch',
+      id: itemId,
+      createdAt: now,
+      status: 'pending',
+      nodes: [{ draftId: 'n1', nodeId, title: proposal.title, content: proposal.content, x: position.x, y: position.y }],
+      links: anchor ? [{ fromDraftId: SOURCE_DRAFT_ID, toDraftId: 'n1', relation: 'related' }] : [],
+      sourceNodeId: anchor?.id,
+      sourceNodeKind: anchor?.kind,
+    }
+    setAiPanelState((current) => {
+      const thread: AiThread = { id: threadId, title: proposal.title, createdAt: now, updatedAt: now, anchorNodeIds: anchor ? [anchor.id] : [] }
+      const run: AiRun = {
+        id: runId,
+        threadId,
+        providerType: 'apple_foundation',
+        modelLabel: 'MCP client',
+        startedAt: now,
+        finishedAt: now,
+        status: 'done',
+        promptPreview: proposal.content || proposal.title,
+        resultSummary: `MCP client proposed "${proposal.title}"`,
+      }
+      const changeSet: AiChangeSet = { id: changeSetId, runId, threadId, title: proposal.title, createdAt: now, items: [] }
+      const withThread: AiPanelState = {
+        ...current,
+        threads: [...current.threads, thread],
+        runs: [...current.runs, run],
+        changeSets: [...current.changeSets, changeSet],
+      }
+      const result = aiPanelProposeNodesBatch(withThread, changeSetId, item)
+      return result.ok ? result.state : withThread
+    })
+    setLibraryStatus(t('status.mcpProposedIdea', lang, { title: proposal.title, needsYou: t('kira.panel.tabNeedsYou', lang) }))
   }
 
   function handleKiraCapture(capture: KiraCapturePayload) {
@@ -17827,6 +18009,34 @@ function isKiraCaptureNodeRef(value: unknown): value is CanvasNodeSelection {
 
 function isGraphNodeKind(value: unknown): value is GraphNodeKind {
   return value === 'idea' || value === 'image' || value === 'palette' || value === 'diagram' || value === 'placeholder'
+}
+
+// MCP server (contract §6.2): mirrors the Rust side's own payload exactly —
+// anchorNodeKind is accepted but not actually trusted by
+// handleMcpProposeIdea, which re-resolves anchorNodeId against live state
+// instead (same reasoning as parseKiraConnectionPayload/
+// parseKiraCapturePayload: defense in depth, not the only check).
+type McpProposeIdeaPayload = {
+  title: string
+  content: string
+  anchorNodeId: string | null
+  anchorNodeKind: GraphNodeKind | null
+}
+
+function parseMcpProposeIdeaPayload(value: string): McpProposeIdeaPayload | null {
+  try {
+    const parsed = JSON.parse(value) as Partial<McpProposeIdeaPayload>
+    if (typeof parsed.title !== 'string' || !parsed.title.trim()) return null
+    if (typeof parsed.content !== 'string') return null
+    return {
+      title: parsed.title,
+      content: parsed.content,
+      anchorNodeId: typeof parsed.anchorNodeId === 'string' ? parsed.anchorNodeId : null,
+      anchorNodeKind: isGraphNodeKind(parsed.anchorNodeKind) ? parsed.anchorNodeKind : null,
+    }
+  } catch {
+    return null
+  }
 }
 
 function parseKiraCapturePayloads(value: string) {
