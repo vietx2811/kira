@@ -4,16 +4,10 @@ import { Button } from '@/components/base/buttons/button'
 import { Badge } from '@/components/base/badges/badges'
 import { Input } from '@/components/base/input/input'
 import { Toggle } from '@/components/base/toggle/toggle'
-import {
-  buildMcpClientConfig,
-  getMcpServerStatus,
-  startMcpServer,
-  stopMcpServer,
-  useMcpServerStore,
-  type McpClientTarget,
-} from '@/kira/mcpServer'
+import type { McpServerInfo } from '@/kira/mcpServer'
 
 type TFn = (key: string, vars?: Record<string, string>) => string
+type McpClientTarget = 'claude_desktop' | 'claude_code_cli'
 
 function isDesktopRuntime(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
@@ -24,22 +18,20 @@ function isDesktopRuntime(): boolean {
 // button, no shared global status line needed for a Settings-local action.
 const COPIED_FEEDBACK_MS = 1500
 
-export function SettingsMcpSection({ t }: { t: TFn }) {
-  const status = useMcpServerStore((state) => state.status)
-  const setStatus = useMcpServerStore((state) => state.setStatus)
+export function SettingsMcpSection({
+  status,
+  onToggle,
+  onCopyClientConfig,
+  t,
+}: {
+  status: McpServerInfo
+  onToggle: (nextEnabled: boolean) => Promise<void>
+  onCopyClientConfig: (target: McpClientTarget) => Promise<string>
+  t: TFn
+}) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [copiedKey, setCopiedKey] = useState<'token' | McpClientTarget | null>(null)
-
-  useEffect(() => {
-    if (!isDesktopRuntime()) return
-    void getMcpServerStatus()
-      .then(setStatus)
-      .catch(() => undefined)
-    // Runs once on mount — Settings re-reads status itself each time it
-    // opens, matching the contract's "safe to poll repeatedly" note.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
 
   useEffect(() => {
     if (!copiedKey) return
@@ -51,12 +43,7 @@ export function SettingsMcpSection({ t }: { t: TFn }) {
     setBusy(true)
     setError(null)
     try {
-      if (nextEnabled) {
-        setStatus(await startMcpServer())
-      } else {
-        await stopMcpServer()
-        setStatus({ enabled: false, port: null, token: null })
-      }
+      await onToggle(nextEnabled)
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : t('settings.advanced.mcp.toggleFailed'))
     } finally {
@@ -77,7 +64,7 @@ export function SettingsMcpSection({ t }: { t: TFn }) {
   async function handleCopyConfig(target: McpClientTarget) {
     setError(null)
     try {
-      const config = await buildMcpClientConfig(target)
+      const config = await onCopyClientConfig(target)
       await navigator.clipboard.writeText(config)
       setCopiedKey(target)
     } catch (caught) {

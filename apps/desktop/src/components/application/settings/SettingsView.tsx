@@ -15,6 +15,7 @@ import type {
   ExtensionInstallStatus,
 } from '@/kira/ai/aiProviderDomain'
 import type { PinterestConnectionKnowledge } from '@/kira/pinterestConnection'
+import type { McpServerInfo } from '@/kira/mcpServer'
 import { SettingsGeneralTab } from './SettingsGeneralTab'
 import { SettingsCaptureTab } from './SettingsCaptureTab'
 import { SettingsAiProvidersTab, type ModelSettings } from './SettingsAiProvidersTab'
@@ -100,6 +101,9 @@ export function SettingsView({
   extensionInstallStatus,
   pinterestConnectionStatus,
   onOpenPinterestLogin,
+  mcpServerStatus,
+  onToggleMcpServer,
+  onCopyMcpClientConfig,
   status,
   lang,
   setLang,
@@ -139,6 +143,9 @@ export function SettingsView({
   extensionInstallStatus: ExtensionInstallStatus
   pinterestConnectionStatus: PinterestConnectionKnowledge | null
   onOpenPinterestLogin: () => void
+  mcpServerStatus: McpServerInfo
+  onToggleMcpServer: (nextEnabled: boolean) => Promise<void>
+  onCopyMcpClientConfig: (target: 'claude_desktop' | 'claude_code_cli') => Promise<string>
   status: string
   lang: 'en' | 'vi'
   setLang: (lang: 'en' | 'vi') => void
@@ -277,6 +284,9 @@ export function SettingsView({
                   billingSeparatedCount={billingSeparatedCount}
                   onWelcomeOpen={onWelcomeOpen}
                   onOnboardingReset={onOnboardingReset}
+                  mcpServerStatus={mcpServerStatus}
+                  onToggleMcpServer={onToggleMcpServer}
+                  onCopyMcpClientConfig={onCopyMcpClientConfig}
                   t={t}
                 />
               </TabPanel>
