@@ -172,25 +172,6 @@ export function aiRoutingLabel(mode: AiRoutingMode, t: TFn): string {
   return t(`aiRouting.${mode}`)
 }
 
-export const providerConnectionNotes = [
-  { id: 'openai', providerId: 'openai', href: 'https://platform.openai.com/api-keys' },
-  { id: 'anthropic', providerId: 'anthropic', href: 'https://console.anthropic.com/settings/keys' },
-  { id: 'local', providerId: 'apple-foundation', href: '' },
-  { id: 'codex', providerId: 'codex', href: '' },
-] as const
-
-export function providerConnectionNoteTitle(id: (typeof providerConnectionNotes)[number]['id'], t: TFn): string {
-  return t(`providerConnectionNote.${id}.title`)
-}
-
-export function providerConnectionNoteTruth(id: (typeof providerConnectionNotes)[number]['id'], t: TFn): string {
-  return t(`providerConnectionNote.${id}.truth`)
-}
-
-export function providerConnectionNoteAction(id: (typeof providerConnectionNotes)[number]['id'], t: TFn): string {
-  return t(`providerConnectionNote.${id}.action`)
-}
-
 // Where to mint a personal API key for the "bring your own key" flow, per provider type.
 export function aiProviderKeyHelp(type: AiProviderType, t: TFn): { href: string; label: string } | null {
   switch (type) {
@@ -223,17 +204,11 @@ export const extensionInstallTargets = [
   },
 ] as const
 
-export function extensionTargetStatusLabel(id: (typeof extensionInstallTargets)[number]['id'], t: TFn): string {
-  return t(`extensionTarget.${id}.status`)
-}
 export function extensionTargetPrimary(id: (typeof extensionInstallTargets)[number]['id'], t: TFn): string {
   return t(`extensionTarget.${id}.primary`)
 }
 export function extensionTargetSecondary(id: (typeof extensionInstallTargets)[number]['id'], t: TFn): string {
   return t(`extensionTarget.${id}.secondary`)
-}
-export function extensionTargetInstruction(id: (typeof extensionInstallTargets)[number]['id'], t: TFn): string {
-  return t(`extensionTarget.${id}.instruction`)
 }
 // Fallback clipboard text (handleCopyChromeDistPath) when the native sync
 // can't resolve a real path — human-readable, not a path the user pastes
