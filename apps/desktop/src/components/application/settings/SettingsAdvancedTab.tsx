@@ -3,6 +3,7 @@ import { Button } from '@/components/base/buttons/button'
 import { Badge } from '@/components/base/badges/badges'
 import type { AiTaskRoute } from '@/kira/ai/aiProviderDomain'
 import { aiTaskLabel, aiTaskRouteProviderNameLabel, aiTaskRouteReasonLabel } from '@/kira/ai/aiProviderDomain'
+import { SettingsMcpSection } from './SettingsMcpSection'
 
 function ChipGrid({ children }: { children: React.ReactNode }) {
   return <div className="flex flex-wrap gap-2">{children}</div>
@@ -105,6 +106,8 @@ export function SettingsAdvancedTab({
             </Button>
           </div>
         </div>
+
+        <SettingsMcpSection t={t} />
       </details>
     </section>
   )
