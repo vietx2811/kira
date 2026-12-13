@@ -45,7 +45,7 @@ export function SettingsMcpSection({
     try {
       await onToggle(nextEnabled)
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : t('settings.advanced.mcp.toggleFailed'))
+      setError(caught instanceof Error ? caught.message : typeof caught === 'string' && caught ? caught : t('settings.advanced.mcp.toggleFailed'))
     } finally {
       setBusy(false)
     }
@@ -68,7 +68,7 @@ export function SettingsMcpSection({
       await navigator.clipboard.writeText(config)
       setCopiedKey(target)
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : t('settings.advanced.mcp.toggleFailed'))
+      setError(caught instanceof Error ? caught.message : typeof caught === 'string' && caught ? caught : t('settings.advanced.mcp.toggleFailed'))
     }
   }
 
