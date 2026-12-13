@@ -36,7 +36,7 @@ import { Toggle } from '@/components/base/toggle/toggle'
 import { Tooltip, TooltipTrigger } from '@/components/base/tooltip/tooltip'
 import { Dialog, Modal, ModalOverlay } from '@/components/application/modals/modal'
 import { UiKitPortalHost } from '@/kira/uikit/PortalHost'
-import { useMcpServerStore } from '@/kira/mcpServer'
+import { useMcpServerStore, startMcpServer, stopMcpServer, getMcpServerStatus, buildMcpClientConfig } from '@/kira/mcpServer'
 import { KiraPanel } from './components/application/kira-panel/KiraPanel'
 import { KiraChangesTab } from './components/application/kira-panel/KiraChangesTab'
 import { KiraThreadList } from './components/application/kira-panel/KiraThreadList'
@@ -3313,6 +3313,10 @@ function FileWorkspace({
   const aiSettings = storedAiSettings ?? initialProject.aiSettings
   // App-wide (useConnectionsStore), same reasoning as aiSettings above.
   const pinterestConnectionStatus = useConnectionsStore((state) => state.pinterest)
+  // App-wide (useMcpServerStore from kira/mcpServer.ts — Worker's board-push
+  // gate at isMcpServerEnabled below reads the same store), same reasoning
+  // as pinterestConnectionStatus above.
+  const mcpServerStatus = useMcpServerStore((state) => state.status)
   const aiProviders = useMemo(() => withDefaultAiProviders(aiSettings.providers), [aiSettings.providers])
   const aiRoutingMode = aiSettings.routingMode
   const selectedAiProviderId = aiSettings.selectedProviderId
@@ -3344,6 +3348,21 @@ function FileWorkspace({
   const [settingsFocusTab, setSettingsFocusTab] = useState<'ai' | 'capture'>('ai')
   const [isOnboardingOpen, setIsOnboardingOpen] = useState(() => !readOnboardingCompleted())
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
+  useEffect(() => {
+    if (!isSettingsOpen) return
+    void getMcpServerStatus()
+      .then((info) => useMcpServerStore.getState().setStatus(info))
+      .catch(() => undefined)
+  }, [isSettingsOpen])
+  async function handleToggleMcpServer(nextEnabled: boolean) {
+    if (nextEnabled) {
+      const info = await startMcpServer()
+      useMcpServerStore.getState().setStatus(info)
+    } else {
+      await stopMcpServer()
+      useMcpServerStore.getState().setStatus({ enabled: false, port: null, token: null })
+    }
+  }
   const [extensionInstallStatus, setExtensionInstallStatus] = useState<ExtensionInstallStatus>(() => defaultExtensionInstallStatus(lang))
   const [modelRunningImageId, setModelRunningImageId] = useState<string | null>(null)
   const [modelStatusByImageId, setModelStatusByImageId] = useState<Record<string, string>>({})
@@ -8986,6 +9005,9 @@ function FileWorkspace({
             extensionInstallStatus={extensionInstallStatus}
             pinterestConnectionStatus={pinterestConnectionStatus}
             onOpenPinterestLogin={() => void openExternalPinterestUrl('https://www.pinterest.com/login/')}
+            mcpServerStatus={mcpServerStatus}
+            onToggleMcpServer={handleToggleMcpServer}
+            onCopyMcpClientConfig={buildMcpClientConfig}
             status={aiSettingsStatus}
             lang={lang}
             setLang={setLang}

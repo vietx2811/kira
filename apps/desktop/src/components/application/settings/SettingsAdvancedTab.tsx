@@ -3,6 +3,7 @@ import { Button } from '@/components/base/buttons/button'
 import { Badge } from '@/components/base/badges/badges'
 import type { AiTaskRoute } from '@/kira/ai/aiProviderDomain'
 import { aiTaskLabel, aiTaskRouteProviderNameLabel, aiTaskRouteReasonLabel } from '@/kira/ai/aiProviderDomain'
+import type { McpServerInfo } from '@/kira/mcpServer'
 import { SettingsMcpSection } from './SettingsMcpSection'
 
 function ChipGrid({ children }: { children: React.ReactNode }) {
@@ -27,6 +28,9 @@ export function SettingsAdvancedTab({
   billingSeparatedCount,
   onWelcomeOpen,
   onOnboardingReset,
+  mcpServerStatus,
+  onToggleMcpServer,
+  onCopyMcpClientConfig,
   t,
 }: {
   taskRoutes: AiTaskRoute[]
@@ -35,6 +39,9 @@ export function SettingsAdvancedTab({
   billingSeparatedCount: number
   onWelcomeOpen: () => void
   onOnboardingReset: () => void
+  mcpServerStatus: McpServerInfo
+  onToggleMcpServer: (nextEnabled: boolean) => Promise<void>
+  onCopyMcpClientConfig: (target: 'claude_desktop' | 'claude_code_cli') => Promise<string>
   t: TFn
 }) {
   return (
@@ -107,7 +114,12 @@ export function SettingsAdvancedTab({
           </div>
         </div>
 
-        <SettingsMcpSection t={t} />
+        <SettingsMcpSection
+          status={mcpServerStatus}
+          onToggle={onToggleMcpServer}
+          onCopyClientConfig={onCopyMcpClientConfig}
+          t={t}
+        />
       </details>
     </section>
   )
