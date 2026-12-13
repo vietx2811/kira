@@ -1,6 +1,6 @@
 ---
 name: kira-controls
-description: Công thức hiện thực hệ control Ink & Paper của KIRA desktop. Bốn cấp nút (primary mực, secondary giấy, quiet, danger) với giá trị dark và light theo từng trạng thái, hai cỡ, toolbar và tool rail nổi trên canvas, tooltip, icon rail vẽ riêng (SVG class bd, k-*, lxo/lxi, tuỳ chọn đơn sắc) so với glyph Lucide, motion khi nhấn, ngưỡng contrast và cách đo. Dùng khi thiết kế, code, review hoặc critique bất kỳ button, segmented, tab, toolbar, tool rail, zoom, tooltip hay icon nào trong apps/desktop (.primary-button, .quiet-button, .icon-button, .danger-button, .canvas-tool-rail), hoặc khi cần biết một control phải trông và phản hồi thế nào. Use for any KIRA button, toolbar, rail or icon work.
+description: Công thức hiện thực hệ control Ink & Paper của KIRA desktop. Bốn cấp nút (primary mực, secondary giấy, quiet, danger) với giá trị dark và light theo từng trạng thái, hai cỡ, toolbar và tool rail nổi trên canvas, tooltip, icon rail vẽ riêng (SVG class bd, k-*, lxo/lxi, tuỳ chọn đơn sắc) so với glyph Lucide, motion khi nhấn, ngưỡng contrast và cách đo. Dùng khi thiết kế, code, review hoặc critique bất kỳ button, segmented, tab, toolbar, tool rail, zoom, tooltip hay icon nào trong apps/desktop (kit `Button` cho primary/secondary/danger, `.quiet-button`, `.icon-button`, `.canvas-tool-rail` cho phần chưa migrate), hoặc khi cần biết một control phải trông và phản hồi thế nào. Use for any KIRA button, toolbar, rail or icon work.
 ---
 
 # kira-controls
@@ -38,6 +38,10 @@ Ba skill ngoài do user cài ở `~/.claude/skills/`. Chưa có thì **không t�
 
 ## 3. Bốn cấp nút
 
+**Primary và Danger giờ là kit `Button` (`color="primary"` / `color="primary-destructive"`), không còn class CSS riêng:** `.primary-button`/`.danger-button` đã gỡ khỏi `styles.css`. Một nút Primary hay Danger thường chỉ cần gọi kit, không viết CSS mới; kit dùng token Untitled UI riêng của nó (`bg-brand-solid`, `bg-error-solid`), không phải token Ink & Paper ở §3.1 dưới đây. §3.1/§3.2 vẫn đúng cho vài chỗ override thủ công hiếm hoi muốn khớp màu Ink & Paper bên trên kit (vd `.kira-dock-submit` dùng `--control-primary`/`--control-on-primary`), không phải mẫu cho nút Primary/Danger thông thường.
+
+**Secondary chưa từng là một class dùng chung** (`.secondary-button` không tồn tại): bảng token §3.1 mô tả giá trị mà từng chỗ bespoke (vd `.canvas-zero-restore`) tự áp qua `--control-sheet*`. **Quiet vẫn là `.quiet-button`/`.icon-button` thật**, còn Ink & Paper CSS, chưa migrate.
+
 ### 3.1 Token (S:115-128)
 
 Khai trên `.app-shell` theo color mode (không ở `:root`: các biến này tham chiếu token đã theme). Tên cột phải là key front matter trong DESIGN.md.
@@ -65,7 +69,9 @@ Khai trên `.app-shell` theo color mode (không ở `:root`: các biến này th
 | **Quiet** | không nền, chữ `--text-soft` (S:137) | nền `--patch`, chữ `--text-main` (S:138) | nền `--patch-p`, chữ `--text-main` (S:139) | chữ `--text-main`, `box-shadow: inset 0 -2px 0 var(--text-main)`, radius `8px 8px 2px 2px` (S:140) | chữ `--text-muted`, không viền (S:142) |
 | **Danger** | như secondary, chữ `--danger-fg`, viền `--danger-edge` (S:132, S:136) | như secondary (S:133) | như secondary (S:134) | không có | xem dưới |
 
-- **Disabled** (primary, secondary, danger): nền transparent, `border: 1px dashed var(--dis-edge)`, chữ `--text-muted`, không bóng, không transform, hover không đổi, `cursor: default` (S:60, S:141).
+Hàng **Primary** và **Danger** ở trên mô tả ý định thị giác của specimen (dùng làm tham chiếu khi so màu cho vài override thủ công như `.kira-dock-submit`); gọi nút thật thì dùng kit `<Button color="primary">` / `<Button color="primary-destructive">`, không viết lại CSS này.
+
+- **Disabled** (primary, secondary, danger): nền transparent, `border: 1px dashed var(--dis-edge)`, chữ `--text-muted`, không bóng, không transform, hover không đổi, `cursor: default` (S:60, S:141). Primary/Danger qua kit Button: trạng thái disabled do kit tự xử lý (`isDisabled`), không cần CSS này.
 - **Focus-visible** (mọi cấp và rail tool): `outline: 2px solid var(--accent-cyan); outline-offset: 2px` (S:59, S:229).
 - Danger chỉ cho hành động huỷ hoại cần xác nhận; cặp chuẩn là `quiet "Giữ node"` + `danger "Xoá node"` (S:575).
 
@@ -186,10 +192,11 @@ Sau: quiet hover là miếng giấy, không đổi độ sáng khối.
 
 ### B. Nút xám mặc định của trình duyệt ([crop-a](../../../docs/research/art-direction/current/crop-a-details-actionbar.jpg))
 Trước (`styles.css:3796-3804`): `.node-details-actionbar button` đặt cỡ và màu chữ nhưng không reset `background`, `border`; Chrome vẽ nền ButtonFace `rgb(107, 107, 107)` (R1 P1-3).
-Sau: mọi nút thuộc một trong bốn cấp. Action bar là quiet icon-only Compact; nút xoá trong bar vẫn quiet, xác nhận xoá mới là danger (S:575).
+Sau: mọi nút thuộc một trong bốn cấp. Action bar là quiet icon-only Compact; nút xoá trong bar vẫn quiet, xác nhận xoá mới là danger (S:575). **Cập nhật sau PHA 4 kit migration (2026-09-19, `styles.css:4449`):** những nút này giờ là kit `<Button color="tertiary">`, không phải `.node-details-actionbar button` viết tay; CSS còn lại chỉ là override hẹp cho khung 26×26 cố định (kit tự lo phần còn lại, `:hover`/`:disabled` vẫn khớp vì React Aria render `<button>` thật):
 ```css
-.node-details-actionbar button { appearance: none; border: 1px solid transparent; background: transparent;
-  width: 26px; height: 26px; border-radius: var(--radius-2); color: var(--text-soft); font: inherit; }
+.node-details-actionbar button, .node-details-actionbar .file-action {
+  display: grid; place-items: center; width: 26px; height: 26px; padding: 0;
+  border: 0; border-radius: var(--radius-1); background: transparent; color: var(--text-soft); }
 ```
 
 ### C. Mép dưới canvas: hai họ icon, tool chọn tô teal ([crop-f](../../../docs/research/art-direction/current/crop-f-bottom-chrome.jpg))

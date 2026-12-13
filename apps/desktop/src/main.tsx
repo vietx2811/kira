@@ -1480,19 +1480,19 @@ const UI_STRINGS: Record<string, { en: string; vi: string }> = {
   'status.browserCapturesImported': { en: '{count} browser capture(s) imported', vi: 'Đã nhập {count} ảnh từ trình duyệt' },
   'status.urlCaptured': { en: '{count} URL captured', vi: 'Đã lấy {count} URL' },
   'status.clipboardUnavailable': { en: 'Clipboard text is unavailable', vi: 'Không đọc được clipboard' },
-  'status.clipboardReadFailed': { en: "Couldn't read clipboard — paste the URL onto the canvas with Cmd+V instead", vi: 'Không đọc được clipboard, hãy dán URL vào canvas bằng Cmd+V' },
+  'status.clipboardReadFailed': { en: "Couldn't read clipboard, paste the URL onto the canvas with Cmd+V instead", vi: 'Không đọc được clipboard, hãy dán URL vào canvas bằng Cmd+V' },
   'status.clipboardNoUrl': { en: 'Clipboard does not contain a URL', vi: 'Clipboard không chứa URL' },
   'status.referencesImported': { en: '{count} reference(s) imported', vi: 'Đã nhập {count} tư liệu' },
   'status.addedAndSkipped': { en: '{added} added · {skipped} duplicate(s) skipped', vi: 'Đã thêm {added} · bỏ qua {skipped} bản trùng' },
   'status.nodeRestoreFailed': { en: 'Node restore failed', vi: 'Khôi phục node thất bại' },
   'status.aiGenerationFailed': { en: 'AI generation failed', vi: 'AI tạo nội dung thất bại' },
   'status.signInToCodex': { en: 'Sign in to Codex (ChatGPT) to run this AI task, then try again.', vi: 'Đăng nhập Codex (ChatGPT) để chạy việc AI này, rồi thử lại.' },
-  'status.kiraProposedSubIdeas': { en: 'Kira: proposed {count} sub-ideas for "{title}" — review in {needsYou}', vi: 'Kira: đã đề xuất {count} ý con cho "{title}", xem ở {needsYou}' },
+  'status.kiraProposedSubIdeas': { en: 'Kira: proposed {count} sub-ideas for "{title}", review in {needsYou}', vi: 'Kira: đã đề xuất {count} ý con cho "{title}", xem ở {needsYou}' },
   'status.mcpProposedIdea': { en: 'MCP client proposed "{title}", review in {needsYou}', vi: 'Client MCP đã đề xuất "{title}", xem ở {needsYou}' },
   'status.signInToCodexInSettings': { en: '{provider}: sign in to Codex in Settings to continue', vi: '{provider}: hãy đăng nhập Codex trong Cài đặt để tiếp tục' },
   'status.kiraPrefixed': { en: 'Kira: {status}', vi: 'Kira: {status}' },
   'status.kiraCouldNotComplete': { en: 'Kira could not complete that.', vi: 'Kira chưa làm xong việc này.' },
-  'status.kiraWaitingForYou': { en: 'Kira: {provider}: {reason} — waiting in {needsYou}', vi: 'Kira: {provider}: {reason}, đang chờ ở {needsYou}' },
+  'status.kiraWaitingForYou': { en: 'Kira: {provider}: {reason}, waiting in {needsYou}', vi: 'Kira: {provider}: {reason}, đang chờ ở {needsYou}' },
   'status.similarReferencesSelected': { en: '{count} similar reference(s) selected', vi: 'Đã chọn {count} tư liệu tương tự' },
   'status.diagramImported': { en: '{ideas} diagram idea(s) and {links} link(s) imported', vi: 'Đã nhập {ideas} ý từ sơ đồ và {links} liên kết' },
   'status.titleAdded': { en: '{title} added', vi: 'Đã thêm {title}' },
@@ -1707,31 +1707,12 @@ const UI_STRINGS: Record<string, { en: string; vi: string }> = {
   'aiProviderKeyHelp.openai': { en: 'Get an OpenAI API key', vi: 'Lấy API key OpenAI' },
   'aiProviderKeyHelp.anthropic': { en: 'Get an Anthropic API key', vi: 'Lấy API key Anthropic' },
   'extensionTarget.statusCheckNotRun': { en: 'Desktop status check not run', vi: 'Chưa kiểm tra trạng thái trên máy' },
-  'extensionTarget.chrome.status': { en: 'Manual load', vi: 'Nạp thủ công' },
   'extensionTarget.chrome.primary': { en: 'Open bundled dist', vi: 'Mở thư mục dist đi kèm' },
   'extensionTarget.chrome.secondary': { en: 'Open extensions page', vi: 'Mở trang extension' },
-  'extensionTarget.chrome.instruction': { en: 'Open the bundled dist folder, then in Chrome Extensions enable Developer mode and Load unpacked.', vi: 'Mở thư mục dist đi kèm, rồi vào trang Extensions của Chrome bật Developer mode và Load unpacked.' },
   'extensionTarget.chrome.path': { en: 'Bundled in KIRA.app/Contents/Resources/.../extension/dist', vi: 'Đóng gói trong KIRA.app/Contents/Resources/.../extension/dist' },
-  'extensionTarget.safari.status': { en: 'Embedded', vi: 'Đã tích hợp sẵn' },
   'extensionTarget.safari.primary': { en: 'Enable in Safari', vi: 'Bật trong Safari' },
   'extensionTarget.safari.secondary': { en: 'Open Safari settings', vi: 'Mở cài đặt Safari' },
-  'extensionTarget.safari.instruction': { en: 'KIRA includes the Safari extension. Enable KIRA Capture in Safari Extensions.', vi: 'KIRA đã tích hợp sẵn extension Safari. Bật KIRA Capture trong mục Extensions của Safari.' },
   'extensionTarget.safari.path': { en: 'Embedded in KIRA.app/Contents/PlugIns', vi: 'Tích hợp trong KIRA.app/Contents/PlugIns' },
-  'providerConnectionNote.openai.title': { en: 'OpenAI / ChatGPT', vi: 'OpenAI / ChatGPT' },
-  'providerConnectionNote.openai.truth': { en: 'A ChatGPT subscription cannot be connected as API billing. KIRA needs an OpenAI Platform API key.', vi: 'Không thể dùng thuê bao ChatGPT làm thanh toán API. KIRA cần API key của OpenAI Platform.' },
-  'providerConnectionNote.openai.action': { en: 'Paste an OpenAI API key', vi: 'Dán API key OpenAI' },
-  'providerConnectionNote.anthropic.title': { en: 'Anthropic / Claude', vi: 'Anthropic / Claude' },
-  'providerConnectionNote.anthropic.truth': { en: 'A Claude subscription cannot be connected as API billing. KIRA needs an Anthropic Console API key.', vi: 'Không thể dùng thuê bao Claude làm thanh toán API. KIRA cần API key của Anthropic Console.' },
-  'providerConnectionNote.anthropic.action': { en: 'Paste an Anthropic API key', vi: 'Dán API key Anthropic' },
-  'providerConnectionNote.local.title': { en: 'Local models', vi: 'Model tại máy' },
-  'providerConnectionNote.local.truth': { en: 'Local providers keep routing available when remote billing or keys are not ready.', vi: 'Provider tại máy giúp việc định tuyến vẫn hoạt động khi thanh toán hay key từ xa chưa sẵn sàng.' },
-  'providerConnectionNote.local.action': { en: 'Check local runtime', vi: 'Kiểm tra runtime tại máy' },
-  'providerConnectionNote.codex.title': { en: 'Codex (ChatGPT login)', vi: 'Codex (đăng nhập ChatGPT)' },
-  'providerConnectionNote.codex.truth': {
-    en: 'KIRA can sign you in with ChatGPT (or reuse an existing Codex login). Auth is owned by the Codex CLI; billing follows your ChatGPT/Codex plan.',
-    vi: 'KIRA có thể đăng nhập giúp bạn bằng ChatGPT (hoặc dùng lại phiên đăng nhập Codex có sẵn). Xác thực do Codex CLI quản lý, thanh toán theo gói ChatGPT/Codex của bạn.',
-  },
-  'providerConnectionNote.codex.action': { en: 'Sign in with ChatGPT', vi: 'Đăng nhập bằng ChatGPT' },
   'aiRoute.reason.explicit_override': { en: 'explicit user override', vi: 'bạn tự chọn' },
   'aiRoute.reason.local_only_default': { en: 'local-only default', vi: 'mặc định chỉ tại máy' },
   'aiRoute.reason.no_local_provider_configured': { en: 'No local provider configured', vi: 'Chưa cấu hình provider tại máy' },
@@ -2634,9 +2615,9 @@ function outlineFilterLabel(filter: OutlineFilter, lang: Lang): string {
 }
 
 // aiTaskLabels / aiTaskGroups / aiProviderTypeLabels / aiProviderStatusLabels /
-// aiProviderStatusCopy / aiRoutingLabels / providerConnectionNotes /
-// aiProviderKeyHelp / extensionInstallTargets moved to
-// kira/ai/aiProviderDomain.ts (PHA 1 Untitled UI migration, 2026-09-16).
+// aiProviderStatusCopy / aiRoutingLabels / aiProviderKeyHelp /
+// extensionInstallTargets moved to kira/ai/aiProviderDomain.ts (PHA 1
+// Untitled UI migration, 2026-09-16).
 
 function defaultExtensionInstallStatus(lang: Lang): ExtensionInstallStatus {
   return {
