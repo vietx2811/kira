@@ -91,15 +91,16 @@ import {
   type ExtensionInstallStatus,
   type AiTaskRoute,
   type CodexLoginEvent,
-  aiTaskLabels,
+  AI_TASK_KINDS,
   aiTaskGroups,
   aiProviderTypeLabels,
-  aiProviderStatusLabels,
-  aiProviderStatusCopy,
-  aiRoutingLabels,
-  providerConnectionNotes,
-  aiProviderKeyHelp,
+  aiProviderStatusLabel,
+  aiRoutingLabel,
+  AI_ROUTING_MODES,
+  AI_PROVIDER_STATUSES,
   extensionInstallTargets,
+  extensionTargetPath,
+  aiTaskRouteReasonLabel,
   extensionStatusForTarget,
   aiProviderTemplates,
   addableProviderTypes,
@@ -1638,6 +1639,93 @@ const UI_STRINGS: Record<string, { en: string; vi: string }> = {
   'settings.ai.noSecret': { en: 'No secret', vi: 'Chưa có khoá' },
   'settings.ai.tested': { en: 'Tested {time}', vi: 'Đã kiểm tra {time}' },
   'settings.ai.untested': { en: 'Untested', vi: 'Chưa kiểm tra' },
+  'settings.ai.saveKey': { en: 'Save key', vi: 'Lưu key' },
+  'settings.ai.test': { en: 'Test', vi: 'Kiểm tra' },
+  'settings.ai.models': { en: 'Models', vi: 'Model' },
+  'settings.ai.field.name': { en: 'Name', vi: 'Tên' },
+  'settings.ai.field.model': { en: 'Model', vi: 'Model' },
+  'settings.ai.field.authMode': { en: 'Auth mode', vi: 'Chế độ xác thực' },
+  'settings.ai.field.baseUrl': { en: 'Base URL', vi: 'Base URL' },
+  'settings.ai.field.localRuntimePlaceholder': { en: 'local runtime', vi: 'chạy tại máy' },
+  'settings.ai.field.apiKey': { en: 'API key', vi: 'API key' },
+  'settings.ai.field.storedInKeychain': { en: 'Stored in Keychain', vi: 'Đã lưu trong Keychain' },
+  'settings.ai.advanced.title': { en: 'Advanced', vi: 'Nâng cao' },
+  'settings.ai.advanced.subtitle': { en: 'Auth mode · Base URL', vi: 'Chế độ xác thực · Base URL' },
+  'settings.ai.advanced.oauthWarningTitle': { en: 'OAuth is for enterprise gateways only', vi: 'OAuth chỉ dành cho cổng doanh nghiệp' },
+  'settings.ai.advanced.oauthWarningBody1': {
+    en: 'Claude Pro/Max and ChatGPT Plus subscriptions cannot be connected by OAuth. Since February 2026 Anthropic and OpenAI restrict subscription tokens to their own apps. For Claude or OpenAI, switch this profile to',
+    vi: 'Không thể kết nối gói Claude Pro/Max hay ChatGPT Plus bằng OAuth. Từ tháng 2/2026, Anthropic và OpenAI chỉ cho app của chính họ dùng token thuê bao. Với Claude hoặc OpenAI, hãy đổi hồ sơ này sang',
+  },
+  'settings.ai.advanced.oauthWarningBody2': { en: 'and bring your own key.', vi: 'và dùng key của riêng bạn.' },
+  'settings.ai.codex.useApiKeyInstead': { en: 'Use an API key instead', vi: 'Dùng API key thay vì đăng nhập' },
+  'settings.ai.codex.openedSignInTab': { en: "Opened a sign-in tab. Didn't see it?", vi: 'Đã mở tab đăng nhập. Không thấy tab đó?' },
+  'settings.ai.codex.openItAgain': { en: 'Open it again', vi: 'Mở lại' },
+  'settings.ai.codex.stillWaiting': { en: 'Still waiting on the browser sign-in. Finish it in the opened tab, or', vi: 'Vẫn đang chờ đăng nhập trên trình duyệt. Hoàn tất ở tab đã mở, hoặc' },
+  'settings.ai.codex.cancelLink': { en: 'cancel', vi: 'huỷ' },
+  'settings.ai.codex.trySignInCode': { en: 'and try a sign-in code instead.', vi: 'rồi dùng mã đăng nhập thay thế.' },
+  'settings.ai.codex.openPrefix': { en: 'Open', vi: 'Mở' },
+  'settings.ai.codex.andEnter': { en: 'and enter', vi: 'rồi nhập' },
+  'settings.ai.codex.copy': { en: 'Copy', vi: 'Sao chép' },
+  'aiTask.tag_reference': { en: 'Tag reference', vi: 'Gắn thẻ ảnh tham chiếu' },
+  'aiTask.classify_reference': { en: 'Classify reference', vi: 'Phân loại ảnh tham chiếu' },
+  'aiTask.find_similar': { en: 'Find similar', vi: 'Tìm ảnh tương tự' },
+  'aiTask.generate_palette': { en: 'Generate palette', vi: 'Sinh bảng màu' },
+  'aiTask.rebalance_palette': { en: 'Rebalance palette', vi: 'Cân lại bảng màu' },
+  'aiTask.generate_outline': { en: 'Generate outline', vi: 'Sinh outline' },
+  'aiTask.generate_node': { en: 'Generate node', vi: 'Sinh node' },
+  'aiTask.summarize_diagram': { en: 'Summarize diagram', vi: 'Tóm tắt sơ đồ' },
+  'aiTaskGroup.tagging': { en: 'Tagging', vi: 'Gắn thẻ' },
+  'aiTaskGroup.canvasGeneration': { en: 'Canvas generation', vi: 'Sinh nội dung canvas' },
+  'aiProviderStatus.label.connected': { en: 'connected', vi: 'đã kết nối' },
+  'aiProviderStatus.label.unavailable': { en: 'unavailable', vi: 'không khả dụng' },
+  'aiProviderStatus.label.billing_separate': { en: 'billing separate', vi: 'thanh toán riêng' },
+  'aiProviderStatus.label.key_missing': { en: 'key missing', vi: 'thiếu key' },
+  'aiProviderStatus.copy.connected': { en: 'Ready for routed tasks.', vi: 'Sẵn sàng nhận việc được định tuyến.' },
+  'aiProviderStatus.copy.unavailable': { en: 'Configured, but not reachable from this device.', vi: 'Đã cấu hình, nhưng máy này không kết nối được.' },
+  'aiProviderStatus.copy.billing_separate': { en: 'Subscription and API billing are separate.', vi: 'Thuê bao và thanh toán API tách riêng.' },
+  'aiProviderStatus.copy.key_missing': { en: 'Save a key in secure storage before testing.', vi: 'Lưu key vào kho an toàn trước khi kiểm tra.' },
+  'aiRouting.local_only': { en: 'Local only', vi: 'Chỉ tại máy' },
+  'aiRouting.prefer_local': { en: 'Prefer local, fallback remote', vi: 'Ưu tiên tại máy, dự phòng từ xa' },
+  'aiRouting.selected_remote': { en: 'Selected remote provider', vi: 'Provider từ xa đã chọn' },
+  'aiProviderKeyHelp.openai': { en: 'Get an OpenAI API key', vi: 'Lấy API key OpenAI' },
+  'aiProviderKeyHelp.anthropic': { en: 'Get an Anthropic API key', vi: 'Lấy API key Anthropic' },
+  'extensionTarget.statusCheckNotRun': { en: 'Desktop status check not run', vi: 'Chưa kiểm tra trạng thái trên máy' },
+  'extensionTarget.chrome.status': { en: 'Manual load', vi: 'Nạp thủ công' },
+  'extensionTarget.chrome.primary': { en: 'Open bundled dist', vi: 'Mở thư mục dist đi kèm' },
+  'extensionTarget.chrome.secondary': { en: 'Open extensions page', vi: 'Mở trang extension' },
+  'extensionTarget.chrome.instruction': { en: 'Open the bundled dist folder, then in Chrome Extensions enable Developer mode and Load unpacked.', vi: 'Mở thư mục dist đi kèm, rồi vào trang Extensions của Chrome bật Developer mode và Load unpacked.' },
+  'extensionTarget.chrome.path': { en: 'Bundled in KIRA.app/Contents/Resources/.../extension/dist', vi: 'Đóng gói trong KIRA.app/Contents/Resources/.../extension/dist' },
+  'extensionTarget.safari.status': { en: 'Embedded', vi: 'Đã tích hợp sẵn' },
+  'extensionTarget.safari.primary': { en: 'Enable in Safari', vi: 'Bật trong Safari' },
+  'extensionTarget.safari.secondary': { en: 'Open Safari settings', vi: 'Mở cài đặt Safari' },
+  'extensionTarget.safari.instruction': { en: 'KIRA includes the Safari extension. Enable KIRA Capture in Safari Extensions.', vi: 'KIRA đã tích hợp sẵn extension Safari. Bật KIRA Capture trong mục Extensions của Safari.' },
+  'extensionTarget.safari.path': { en: 'Embedded in KIRA.app/Contents/PlugIns', vi: 'Tích hợp trong KIRA.app/Contents/PlugIns' },
+  'providerConnectionNote.openai.title': { en: 'OpenAI / ChatGPT', vi: 'OpenAI / ChatGPT' },
+  'providerConnectionNote.openai.truth': { en: 'A ChatGPT subscription cannot be connected as API billing. KIRA needs an OpenAI Platform API key.', vi: 'Không thể dùng thuê bao ChatGPT làm thanh toán API. KIRA cần API key của OpenAI Platform.' },
+  'providerConnectionNote.openai.action': { en: 'Paste an OpenAI API key', vi: 'Dán API key OpenAI' },
+  'providerConnectionNote.anthropic.title': { en: 'Anthropic / Claude', vi: 'Anthropic / Claude' },
+  'providerConnectionNote.anthropic.truth': { en: 'A Claude subscription cannot be connected as API billing. KIRA needs an Anthropic Console API key.', vi: 'Không thể dùng thuê bao Claude làm thanh toán API. KIRA cần API key của Anthropic Console.' },
+  'providerConnectionNote.anthropic.action': { en: 'Paste an Anthropic API key', vi: 'Dán API key Anthropic' },
+  'providerConnectionNote.local.title': { en: 'Local models', vi: 'Model tại máy' },
+  'providerConnectionNote.local.truth': { en: 'Local providers keep routing available when remote billing or keys are not ready.', vi: 'Provider tại máy giúp việc định tuyến vẫn hoạt động khi thanh toán hay key từ xa chưa sẵn sàng.' },
+  'providerConnectionNote.local.action': { en: 'Check local runtime', vi: 'Kiểm tra runtime tại máy' },
+  'providerConnectionNote.codex.title': { en: 'Codex (ChatGPT login)', vi: 'Codex (đăng nhập ChatGPT)' },
+  'providerConnectionNote.codex.truth': {
+    en: 'KIRA can sign you in with ChatGPT (or reuse an existing Codex login). Auth is owned by the Codex CLI; billing follows your ChatGPT/Codex plan.',
+    vi: 'KIRA có thể đăng nhập giúp bạn bằng ChatGPT (hoặc dùng lại phiên đăng nhập Codex có sẵn). Xác thực do Codex CLI quản lý, thanh toán theo gói ChatGPT/Codex của bạn.',
+  },
+  'providerConnectionNote.codex.action': { en: 'Sign in with ChatGPT', vi: 'Đăng nhập bằng ChatGPT' },
+  'aiRoute.reason.explicit_override': { en: 'explicit user override', vi: 'bạn tự chọn' },
+  'aiRoute.reason.local_only_default': { en: 'local-only default', vi: 'mặc định chỉ tại máy' },
+  'aiRoute.reason.no_local_provider_configured': { en: 'No local provider configured', vi: 'Chưa cấu hình provider tại máy' },
+  'aiRoute.reason.selected_remote_provider': { en: 'selected remote provider', vi: 'provider từ xa đã chọn' },
+  'aiRoute.reason.remote_unavailable_local_fallback': { en: '{name} unavailable; local fallback', vi: '{name} không khả dụng, dự phòng tại máy' },
+  'aiRoute.reason.remote_unavailable': { en: '{name} unavailable', vi: '{name} không khả dụng' },
+  'aiRoute.reason.prefer_local': { en: 'prefer local', vi: 'ưu tiên tại máy' },
+  'aiRoute.reason.task_default': { en: 'task default', vi: 'mặc định cho việc này' },
+  'aiRoute.reason.remote_fallback': { en: 'remote fallback', vi: 'dự phòng từ xa' },
+  'aiRoute.reason.local_fallback': { en: 'local fallback', vi: 'dự phòng tại máy' },
+  'aiRoute.reason.no_provider_configured': { en: 'No provider configured', vi: 'Chưa cấu hình provider' },
   'settings.deleteProvider.title': { en: 'Delete {name}?', vi: 'Xoá {name}?' },
   'settings.deleteProvider.titleGeneric': { en: 'Delete provider', vi: 'Xoá provider' },
   'settings.deleteProvider.body': { en: "This removes the profile and its stored API key from the macOS Keychain. This can't be undone.", vi: 'Việc này xoá hồ sơ và API key đã lưu khỏi macOS Keychain. Không thể hoàn tác.' },
@@ -2524,21 +2612,21 @@ function outlineFilterLabel(filter: OutlineFilter, lang: Lang): string {
 // aiProviderKeyHelp / extensionInstallTargets moved to
 // kira/ai/aiProviderDomain.ts (PHA 1 Untitled UI migration, 2026-09-16).
 
-function defaultExtensionInstallStatus(): ExtensionInstallStatus {
+function defaultExtensionInstallStatus(lang: Lang): ExtensionInstallStatus {
   return {
     chrome: {
       installed: false,
       disabled: false,
       available: true,
-      detail: 'Desktop status check not run',
-      installPath: 'Bundled in KIRA.app/Contents/Resources/.../extension/dist',
+      detail: t('extensionTarget.statusCheckNotRun', lang),
+      installPath: t('extensionTarget.chrome.path', lang),
     },
     safari: {
       installed: false,
       disabled: false,
       available: true,
-      detail: 'Desktop status check not run',
-      installPath: 'Embedded in KIRA.app/Contents/PlugIns',
+      detail: t('extensionTarget.statusCheckNotRun', lang),
+      installPath: t('extensionTarget.safari.path', lang),
     },
   }
 }
@@ -3230,7 +3318,7 @@ function FileWorkspace({
   const [settingsFocusTab, setSettingsFocusTab] = useState<'ai' | 'capture'>('ai')
   const [isOnboardingOpen, setIsOnboardingOpen] = useState(() => !readOnboardingCompleted())
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
-  const [extensionInstallStatus, setExtensionInstallStatus] = useState<ExtensionInstallStatus>(() => defaultExtensionInstallStatus())
+  const [extensionInstallStatus, setExtensionInstallStatus] = useState<ExtensionInstallStatus>(() => defaultExtensionInstallStatus(lang))
   const [modelRunningImageId, setModelRunningImageId] = useState<string | null>(null)
   const [modelStatusByImageId, setModelStatusByImageId] = useState<Record<string, string>>({})
   const [selectedReferenceIds, setSelectedReferenceIds] = useState<Set<string>>(new Set())
@@ -3469,7 +3557,7 @@ function FileWorkspace({
   )
   const aiTaskRoutes = useMemo(
     () =>
-      (Object.keys(aiTaskLabels) as AiTaskKind[]).map((task) =>
+      AI_TASK_KINDS.map((task) =>
         selectAiProviderForTask(task, aiProviders, aiRoutingMode, selectedAiProviderId),
       ),
     [aiProviders, aiRoutingMode, selectedAiProviderId],
@@ -3571,11 +3659,11 @@ function FileWorkspace({
 
   async function refreshExtensionInstallStatus() {
     try {
-      const status = await getNativeExtensionInstallStatus()
+      const status = await getNativeExtensionInstallStatus(lang)
       setExtensionInstallStatus(status)
       setAiSettingsStatus(t('status.extensionRefreshed', lang))
     } catch (error) {
-      setExtensionInstallStatus(defaultExtensionInstallStatus())
+      setExtensionInstallStatus(defaultExtensionInstallStatus(lang))
       setAiSettingsStatus(error instanceof Error ? error.message : t('status.extensionUnavailable', lang))
     }
   }
@@ -5806,12 +5894,13 @@ function FileWorkspace({
       return
     }
     if (targetId === target.settingsActionId && target.href) window.open(target.href, '_blank', 'noopener,noreferrer')
+    const targetPath = extensionTargetPath(target.id, (key, vars) => t(key, lang, vars))
     try {
       if (!navigator.clipboard?.writeText) throw new Error('Clipboard API unavailable')
-      await navigator.clipboard.writeText(target.path)
+      await navigator.clipboard.writeText(targetPath)
       setAiSettingsStatus(t('status.installPathCopied', lang, { title: target.title }))
     } catch {
-      setAiSettingsStatus(`${target.title}: ${target.path}`)
+      setAiSettingsStatus(`${target.title}: ${targetPath}`)
     }
   }
 
@@ -5821,7 +5910,7 @@ function FileWorkspace({
   // copy its path so step 4 in the Capture tab is a paste, not a re-navigate.
   async function handleCopyChromeDistPath() {
     const stablePath = await syncChromeExtensionDist()
-    const path = stablePath ?? extensionInstallTargets.find((item) => item.id === 'chrome')?.path ?? ''
+    const path = stablePath ?? extensionTargetPath('chrome', (key, vars) => t(key, lang, vars))
     try {
       if (!navigator.clipboard?.writeText) throw new Error('Clipboard API unavailable')
       await navigator.clipboard.writeText(path)
@@ -7147,7 +7236,7 @@ function FileWorkspace({
           changeSets: [...current.changeSets, changeSet],
         }
       })
-      setLibraryStatus(t('status.kiraWaitingForYou', lang, { provider: provider!.name, reason: route!.reason, needsYou: t('kira.panel.tabNeedsYou', lang) }))
+      setLibraryStatus(t('status.kiraWaitingForYou', lang, { provider: provider!.name, reason: aiTaskRouteReasonLabel(route!.reason, (key, vars) => t(key, lang, vars)), needsYou: t('kira.panel.tabNeedsYou', lang) }))
       return
     }
 
@@ -20456,7 +20545,7 @@ function isAiSettingsSnapshot(value: unknown): value is AiSettingsSnapshot {
     settings.providers.every(isAiProviderProfile) &&
     typeof settings.selectedProviderId === 'string' &&
     typeof settings.routingMode === 'string' &&
-    settings.routingMode in aiRoutingLabels
+    AI_ROUTING_MODES.includes(settings.routingMode as AiRoutingMode)
   )
 }
 
@@ -20472,7 +20561,7 @@ function isAiProviderProfile(value: unknown): value is AiProviderProfile {
     ['local', 'api_key', 'oauth', 'openai_compatible'].includes(provider.authMode) &&
     typeof provider.model === 'string' &&
     typeof provider.status === 'string' &&
-    provider.status in aiProviderStatusLabels &&
+    AI_PROVIDER_STATUSES.includes(provider.status as AiProviderStatus) &&
     Array.isArray(provider.defaultFor)
   )
 }
@@ -20693,8 +20782,8 @@ function parseAiJson<T>(content: string): T | null {
 // onCodexLoginProgress moved to kira/ai/aiProviderDomain.ts (PHA 1 Untitled
 // UI migration, 2026-09-16) — imported above.
 
-async function getNativeExtensionInstallStatus() {
-  if (!isTauriRuntime()) return defaultExtensionInstallStatus()
+async function getNativeExtensionInstallStatus(lang: Lang) {
+  if (!isTauriRuntime()) return defaultExtensionInstallStatus(lang)
   return invoke<ExtensionInstallStatus>('get_extension_install_status')
 }
 
@@ -20767,54 +20856,54 @@ function selectAiProviderForTask(
   )
 
   if (explicitProviderId && selectedProvider) {
-    return providerRoute(task, selectedProvider, 'explicit user override')
+    return providerRoute(task, selectedProvider, 'explicit_override')
   }
 
   if (routingMode === 'local_only') {
     return localProvider
-      ? providerRoute(task, localProvider, 'local-only default')
-      : unavailableRoute(task, 'No local provider configured')
+      ? providerRoute(task, localProvider, 'local_only_default')
+      : unavailableRoute(task, 'no_local_provider_configured')
   }
 
   if (routingMode === 'selected_remote' && selectedProvider) {
-    if (selectedProvider.status === 'connected') return providerRoute(task, selectedProvider, 'selected remote provider')
+    if (selectedProvider.status === 'connected') return providerRoute(task, selectedProvider, 'selected_remote_provider')
     return localProvider
-      ? providerRoute(task, localProvider, `${selectedProvider.name} unavailable; local fallback`)
-      : providerRoute(task, selectedProvider, `${selectedProvider.name} unavailable`)
+      ? providerRoute(task, localProvider, 'remote_unavailable_local_fallback', { name: selectedProvider.name })
+      : providerRoute(task, selectedProvider, 'remote_unavailable', { name: selectedProvider.name })
   }
 
   if (localProvider?.status === 'connected' && localProvider.defaultFor.includes(task)) {
-    return providerRoute(task, localProvider, 'prefer local')
+    return providerRoute(task, localProvider, 'prefer_local')
   }
 
-  if (taskDefault) return providerRoute(task, taskDefault, 'task default')
-  if (availableRemote) return providerRoute(task, availableRemote, 'remote fallback')
+  if (taskDefault) return providerRoute(task, taskDefault, 'task_default')
+  if (availableRemote) return providerRoute(task, availableRemote, 'remote_fallback')
   // Only offer the local provider here if it actually claims this task —
   // routing to it unconditionally sent capability-less tasks (e.g. text
   // generation via Apple Foundation Models, which only implements OCR/tag
   // normalization) into a guaranteed native error instead of the honest
   // "nothing is configured" message below.
-  if (localProvider?.defaultFor.includes(task)) return providerRoute(task, localProvider, 'local fallback')
-  return unavailableRoute(task, 'No provider configured')
+  if (localProvider?.defaultFor.includes(task)) return providerRoute(task, localProvider, 'local_fallback')
+  return unavailableRoute(task, 'no_provider_configured')
 }
 
-function providerRoute(task: AiTaskKind, provider: AiProviderProfile, reason: string): AiTaskRoute {
+function providerRoute(task: AiTaskKind, provider: AiProviderProfile, reasonCode: string, reasonVars?: Record<string, string>): AiTaskRoute {
   return {
     task,
     providerId: provider.id,
     providerName: provider.name,
     status: provider.status,
-    reason,
+    reason: reasonVars ? `${reasonCode}:${JSON.stringify(reasonVars)}` : reasonCode,
   }
 }
 
-function unavailableRoute(task: AiTaskKind, reason: string): AiTaskRoute {
+function unavailableRoute(task: AiTaskKind, reasonCode: string): AiTaskRoute {
   return {
     task,
     providerId: null,
-    providerName: 'Unavailable',
+    providerName: 'unavailable',
     status: 'unavailable',
-    reason,
+    reason: reasonCode,
   }
 }
 

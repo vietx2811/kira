@@ -9,6 +9,14 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 
+// This module is imported by main.tsx and by the Settings components (which
+// receive their own `t` as a prop) — both already have a translator, neither
+// wants this module to import UI_STRINGS/Lang from main.tsx (that would be
+// circular). So every label/copy function below takes the caller's `t` as a
+// plain callback instead (i18n sweep follow-up, 2026-12-13): the domain
+// stays pure data plus stable ids, translation happens at render time.
+export type TFn = (key: string, vars?: Record<string, string>) => string
+
 export type AiTaskKind =
   | 'tag_reference'
   | 'classify_reference'
@@ -79,6 +87,21 @@ export type ExtensionInstallStatus = {
   chrome: ExtensionTargetStatus
   safari: ExtensionTargetStatus
 }
+// reason is a stable code (optionally "code:{\"jsonVars\"}" for the two cases
+// that embed a provider name), produced by selectAiProviderForTask in
+// main.tsx, so it can be translated at render time instead of baking English
+// into that function's return value.
+export function aiTaskRouteReasonLabel(reason: string, t: TFn): string {
+  const sep = reason.indexOf(':{')
+  const code = sep === -1 ? reason : reason.slice(0, sep)
+  const vars = sep === -1 ? undefined : (JSON.parse(reason.slice(sep + 1)) as Record<string, string>)
+  return t(`aiRoute.reason.${code}`, vars)
+}
+
+export function aiTaskRouteProviderNameLabel(route: AiTaskRoute, t: TFn): string {
+  return route.providerId ? route.providerName : t('status.unavailable')
+}
+
 export type AiTaskRoute = {
   task: AiTaskKind
   providerId: string | null
@@ -87,27 +110,35 @@ export type AiTaskRoute = {
   reason: string
 }
 
-export const aiTaskLabels: Record<AiTaskKind, string> = {
-  tag_reference: 'Tag reference',
-  classify_reference: 'Classify reference',
-  find_similar: 'Find similar',
-  generate_palette: 'Generate palette',
-  rebalance_palette: 'Rebalance palette',
-  generate_outline: 'Generate outline',
-  generate_node: 'Generate node',
-  summarize_diagram: 'Summarize diagram',
+export const AI_TASK_KINDS: readonly AiTaskKind[] = [
+  'tag_reference',
+  'classify_reference',
+  'find_similar',
+  'generate_palette',
+  'rebalance_palette',
+  'generate_outline',
+  'generate_node',
+  'summarize_diagram',
+]
+
+export function aiTaskLabel(task: AiTaskKind, t: TFn): string {
+  return t(`aiTask.${task}`)
 }
 
 // Grouped for the provider capability picker so 8 flat checkboxes read as
 // two clusters instead of one dense row (DESIGN.md §2.1 — group before you
 // dump everything at one altitude).
-export const aiTaskGroups: { label: string; tasks: AiTaskKind[] }[] = [
-  { label: 'Tagging', tasks: ['tag_reference', 'classify_reference', 'find_similar'] },
+export const aiTaskGroups: { id: 'tagging' | 'canvasGeneration'; tasks: AiTaskKind[] }[] = [
+  { id: 'tagging', tasks: ['tag_reference', 'classify_reference', 'find_similar'] },
   {
-    label: 'Canvas generation',
+    id: 'canvasGeneration',
     tasks: ['generate_palette', 'rebalance_palette', 'generate_outline', 'generate_node', 'summarize_diagram'],
   },
 ]
+
+export function aiTaskGroupLabel(id: 'tagging' | 'canvasGeneration', t: TFn): string {
+  return t(`aiTaskGroup.${id}`)
+}
 
 export const aiProviderTypeLabels: Record<AiProviderType, string> = {
   apple_foundation: 'Apple Foundation Models',
@@ -122,68 +153,51 @@ export const aiProviderTypeLabels: Record<AiProviderType, string> = {
   claude_code: 'Claude Code',
 }
 
-export const aiProviderStatusLabels: Record<AiProviderStatus, string> = {
-  connected: 'connected',
-  unavailable: 'unavailable',
-  billing_separate: 'billing separate',
-  key_missing: 'key missing',
+// Validation-only lists (isAiProviderProfile/isAiSettingsSnapshot in main.tsx
+// used to check membership in aiProviderStatusLabels/aiRoutingLabels; those
+// Records are gone now that the labels are translated functions, so the
+// valid-value check moved to these plain arrays).
+export const AI_PROVIDER_STATUSES: readonly AiProviderStatus[] = ['connected', 'unavailable', 'billing_separate', 'key_missing']
+export const AI_ROUTING_MODES: readonly AiRoutingMode[] = ['local_only', 'prefer_local', 'selected_remote']
+
+export function aiProviderStatusLabel(status: AiProviderStatus, t: TFn): string {
+  return t(`aiProviderStatus.label.${status}`)
 }
 
-export const aiProviderStatusCopy: Record<AiProviderStatus, string> = {
-  connected: 'Ready for routed tasks.',
-  unavailable: 'Configured, but not reachable from this device.',
-  billing_separate: 'Subscription and API billing are separate.',
-  key_missing: 'Save a key in secure storage before testing.',
+export function aiProviderStatusCopy(status: AiProviderStatus, t: TFn): string {
+  return t(`aiProviderStatus.copy.${status}`)
 }
 
-export const aiRoutingLabels: Record<AiRoutingMode, string> = {
-  local_only: 'Local only',
-  prefer_local: 'Prefer local, fallback remote',
-  selected_remote: 'Selected remote provider',
+export function aiRoutingLabel(mode: AiRoutingMode, t: TFn): string {
+  return t(`aiRouting.${mode}`)
 }
 
 export const providerConnectionNotes = [
-  {
-    id: 'openai',
-    title: 'OpenAI / ChatGPT',
-    providerId: 'openai',
-    truth: 'A ChatGPT subscription cannot be connected as API billing. KIRA needs an OpenAI Platform API key.',
-    action: 'Paste an OpenAI API key',
-    href: 'https://platform.openai.com/api-keys',
-  },
-  {
-    id: 'anthropic',
-    title: 'Anthropic / Claude',
-    providerId: 'anthropic',
-    truth: 'A Claude subscription cannot be connected as API billing. KIRA needs an Anthropic Console API key.',
-    action: 'Paste an Anthropic API key',
-    href: 'https://console.anthropic.com/settings/keys',
-  },
-  {
-    id: 'local',
-    title: 'Local models',
-    providerId: 'apple-foundation',
-    truth: 'Local providers keep routing available when remote billing or keys are not ready.',
-    action: 'Check local runtime',
-    href: '',
-  },
-  {
-    id: 'codex',
-    title: 'Codex (ChatGPT login)',
-    providerId: 'codex',
-    truth: 'KIRA can sign you in with ChatGPT (or reuse an existing Codex login). Auth is owned by the Codex CLI; billing follows your ChatGPT/Codex plan.',
-    action: 'Sign in with ChatGPT',
-    href: '',
-  },
-]
+  { id: 'openai', providerId: 'openai', href: 'https://platform.openai.com/api-keys' },
+  { id: 'anthropic', providerId: 'anthropic', href: 'https://console.anthropic.com/settings/keys' },
+  { id: 'local', providerId: 'apple-foundation', href: '' },
+  { id: 'codex', providerId: 'codex', href: '' },
+] as const
+
+export function providerConnectionNoteTitle(id: (typeof providerConnectionNotes)[number]['id'], t: TFn): string {
+  return t(`providerConnectionNote.${id}.title`)
+}
+
+export function providerConnectionNoteTruth(id: (typeof providerConnectionNotes)[number]['id'], t: TFn): string {
+  return t(`providerConnectionNote.${id}.truth`)
+}
+
+export function providerConnectionNoteAction(id: (typeof providerConnectionNotes)[number]['id'], t: TFn): string {
+  return t(`providerConnectionNote.${id}.action`)
+}
 
 // Where to mint a personal API key for the "bring your own key" flow, per provider type.
-export function aiProviderKeyHelp(type: AiProviderType): { href: string; label: string } | null {
+export function aiProviderKeyHelp(type: AiProviderType, t: TFn): { href: string; label: string } | null {
   switch (type) {
     case 'openai':
-      return { href: 'https://platform.openai.com/api-keys', label: 'Get an OpenAI API key' }
+      return { href: 'https://platform.openai.com/api-keys', label: t('aiProviderKeyHelp.openai') }
     case 'anthropic':
-      return { href: 'https://console.anthropic.com/settings/keys', label: 'Get an Anthropic API key' }
+      return { href: 'https://console.anthropic.com/settings/keys', label: t('aiProviderKeyHelp.anthropic') }
     case 'codex':
     case 'claude_code':
       return null
@@ -196,11 +210,6 @@ export const extensionInstallTargets = [
   {
     id: 'chrome',
     title: 'Chrome / Chromium',
-    status: 'Manual load',
-    primary: 'Open bundled dist',
-    secondary: 'Open extensions page',
-    instruction: 'Open the bundled dist folder, then in Chrome Extensions enable Developer mode and Load unpacked.',
-    path: 'Bundled in KIRA.app/Contents/Resources/.../extension/dist',
     href: 'chrome://extensions',
     installActionId: 'chrome_dist',
     settingsActionId: 'chrome',
@@ -208,32 +217,48 @@ export const extensionInstallTargets = [
   {
     id: 'safari',
     title: 'Safari',
-    status: 'Embedded',
-    primary: 'Enable in Safari',
-    secondary: 'Open Safari settings',
-    instruction: 'KIRA includes the Safari extension. Enable KIRA Capture in Safari Extensions.',
-    path: 'Embedded in KIRA.app/Contents/PlugIns',
     href: 'x-apple.systempreferences:com.apple.Safari-Settings.extension',
     installActionId: 'safari_app',
     settingsActionId: 'safari',
   },
-]
+] as const
 
-export function defaultExtensionInstallStatus(): ExtensionInstallStatus {
+export function extensionTargetStatusLabel(id: (typeof extensionInstallTargets)[number]['id'], t: TFn): string {
+  return t(`extensionTarget.${id}.status`)
+}
+export function extensionTargetPrimary(id: (typeof extensionInstallTargets)[number]['id'], t: TFn): string {
+  return t(`extensionTarget.${id}.primary`)
+}
+export function extensionTargetSecondary(id: (typeof extensionInstallTargets)[number]['id'], t: TFn): string {
+  return t(`extensionTarget.${id}.secondary`)
+}
+export function extensionTargetInstruction(id: (typeof extensionInstallTargets)[number]['id'], t: TFn): string {
+  return t(`extensionTarget.${id}.instruction`)
+}
+// Fallback clipboard text (handleCopyChromeDistPath) when the native sync
+// can't resolve a real path — human-readable, not a path the user pastes
+// as-is, so it stays translated like the rest of this copy. The one actual
+// path it ever writes to the clipboard is syncChromeExtensionDist()'s own
+// resolved path; this is only a description of where that bundle lives.
+export function extensionTargetPath(id: (typeof extensionInstallTargets)[number]['id'], t: TFn): string {
+  return t(`extensionTarget.${id}.path`)
+}
+
+export function defaultExtensionInstallStatus(t: TFn): ExtensionInstallStatus {
   return {
     chrome: {
       installed: false,
       disabled: false,
       available: true,
-      detail: 'Desktop status check not run',
-      installPath: 'Bundled in KIRA.app/Contents/Resources/.../extension/dist',
+      detail: t('extensionTarget.statusCheckNotRun'),
+      installPath: extensionTargetPath('chrome', t),
     },
     safari: {
       installed: false,
       disabled: false,
       available: true,
-      detail: 'Desktop status check not run',
-      installPath: 'Embedded in KIRA.app/Contents/PlugIns',
+      detail: t('extensionTarget.statusCheckNotRun'),
+      installPath: extensionTargetPath('safari', t),
     },
   }
 }
