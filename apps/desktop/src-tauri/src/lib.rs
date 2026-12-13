@@ -18,6 +18,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Emitter, Manager, State};
+use rmcp::schemars;
 
 const PROJECT_DIR_NAME: &str = "Kira Demo.kira";
 const MANIFEST_NAME: &str = "manifest.json";
@@ -5364,9 +5365,508 @@ fn set_space_pan_cursor(app: tauri::AppHandle, active: bool) -> Result<(), Strin
     Ok(())
 }
 
+// ---------------------------------------------------------------------------
+// MCP server (docs/design/mcp-server-contract.md)
+//
+// A second, separately-authenticated loopback server next to the capture
+// server above — never the same port (47653 there, 47654 here), never the
+// same trust model (that one accepts any browser-extension origin with no
+// token; this one requires a KIRA-generated bearer token on every request).
+// Off by default: nothing here binds a socket until start_mcp_server runs.
+// ---------------------------------------------------------------------------
+
+const MCP_SERVER_ADDR: &str = "127.0.0.1:47654";
+const MCP_PROPOSE_IDEA_EVENT: &str = "kira:mcp-propose-idea";
+// A board bigger than this only exposes its top-N-by-importance nodes to
+// every MCP tool — the cache itself enforces the cap (contract §6.1), this
+// is read_board_summary's own much smaller slice of that cache.
+const MCP_BOARD_SUMMARY_LIMIT: usize = 12;
+
+/// Holds the latest board snapshot the active tab has pushed (contract
+/// §6.1) — JSON text, or empty before anything has ever been pushed, or
+/// once stop_mcp_server clears it. Read by every tool call; written only by
+/// update_mcp_board_context.
+#[derive(Default)]
+struct McpBoardState(Arc<Mutex<String>>);
+
+/// The running server's port, token, and the handle needed to stop it.
+/// `None` means off — the default, and the state right after stop_mcp_server.
+#[derive(Default)]
+struct McpServerState(Arc<Mutex<Option<McpServerHandle>>>);
+
+struct McpServerHandle {
+    port: u16,
+    token: String,
+    shutdown_tx: tokio::sync::oneshot::Sender<()>,
+    join_handle: thread::JoinHandle<()>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct McpServerInfo {
+    enabled: bool,
+    port: Option<u16>,
+    // Plaintext, not masked — see contract §4: the only consumer is the
+    // Settings panel about to display it for the user to copy.
+    token: Option<String>,
+}
+
+fn mcp_server_info_from_handle(handle: Option<&McpServerHandle>) -> McpServerInfo {
+    match handle {
+        Some(handle) => McpServerInfo {
+            enabled: true,
+            port: Some(handle.port),
+            token: Some(handle.token.clone()),
+        },
+        None => McpServerInfo { enabled: false, port: None, token: None },
+    }
+}
+
+/// Two concatenated UUIDv4s, hyphen-free: 64 hex characters, 256 bits of
+/// entropy from the OS RNG `uuid`'s v4 generator already uses. rmcp pulls in
+/// `uuid` transitively (its own "uuid" feature) for session ids; this just
+/// names it directly rather than adding an unrelated RNG crate for one call.
+fn generate_mcp_token() -> String {
+    format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple())
+}
+
+/// No early return on a content mismatch, only on a length mismatch (which
+/// is itself not secret — bearer tokens here are always the same generated
+/// length, so a length check reveals nothing an attacker didn't already
+/// know). Every byte of the shorter possible range is always compared.
+fn mcp_constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+fn extract_bearer_token(headers: &axum::http::HeaderMap) -> Option<String> {
+    headers
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .map(str::to_string)
+}
+
+fn mcp_unauthorized_response() -> axum::response::Response {
+    use axum::response::IntoResponse;
+    (
+        axum::http::StatusCode::UNAUTHORIZED,
+        [(axum::http::header::CONTENT_TYPE, "application/json")],
+        "{\"error\":\"unauthorized\"}",
+    )
+        .into_response()
+}
+
+/// Same failure response whether the header is missing, malformed, or
+/// simply wrong — no signal to a prober about which of those it was.
+async fn mcp_auth_middleware(
+    axum::extract::State(expected_token): axum::extract::State<Arc<str>>,
+    headers: axum::http::HeaderMap,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    match extract_bearer_token(&headers) {
+        Some(token) if mcp_constant_time_eq(token.as_bytes(), expected_token.as_bytes()) => {
+            next.run(request).await
+        }
+        _ => mcp_unauthorized_response(),
+    }
+}
+
+/// Mirrors the TS `McpBoardSnapshot` type (contract §6.1) — only the fields
+/// this process actually reads. Rust never writes this shape, only parses
+/// it back from what the frontend pushed.
+#[derive(Deserialize)]
+struct McpBoardSnapshot {
+    #[serde(rename = "projectTitle", default)]
+    project_title: String,
+    #[serde(default)]
+    nodes: Vec<McpBoardNode>,
+}
+
+#[derive(Deserialize, Clone)]
+struct McpBoardNode {
+    kind: String,
+    id: String,
+    title: String,
+    #[serde(default)]
+    content: String,
+}
+
+fn mcp_node_summary_json(node: &McpBoardNode) -> serde_json::Value {
+    // A snippet, not the full content — read_node is the tool that returns
+    // everything; search results and the board summary stay compact so a
+    // client listing many matches doesn't spend its whole context window on
+    // one tool call.
+    let snippet: String = node.content.chars().take(200).collect();
+    serde_json::json!({ "kind": node.kind, "id": node.id, "title": node.title, "snippet": snippet })
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+struct SearchBoardArgs {
+    query: String,
+    #[serde(default)]
+    limit: Option<u32>,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+struct ReadNodeArgs {
+    id: String,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+struct ProposeIdeaArgs {
+    title: String,
+    #[serde(default)]
+    content: String,
+    #[serde(default, rename = "anchorNodeId")]
+    anchor_node_id: Option<String>,
+}
+
+/// One instance per MCP session (StreamableHttpService's factory closure in
+/// run_mcp_server_blocking constructs a fresh one per connection) — cheap,
+/// since `app` is a handle and `board` is a shared Arc, not a copy of the
+/// board itself.
+#[derive(Clone)]
+struct KiraMcpServer {
+    app: AppHandle,
+    board: Arc<Mutex<String>>,
+    // #[tool_handler] below reads this through macro-generated code the
+    // dead-code pass doesn't see as a read — the upstream rust-sdk's own
+    // example server (examples/servers/src/common/counter.rs) silences the
+    // exact same false positive with a crate-level `#![allow(dead_code)]`;
+    // this is the field-level equivalent, narrower on purpose.
+    #[allow(dead_code)]
+    tool_router: rmcp::handler::server::router::tool::ToolRouter<KiraMcpServer>,
+}
+
+impl KiraMcpServer {
+    fn new(app: AppHandle, board: Arc<Mutex<String>>) -> Self {
+        Self { app, board, tool_router: Self::tool_router() }
+    }
+
+    /// `None` when nothing has ever been pushed (no project open on the
+    /// active tab, or the frontend's first debounce hasn't fired yet), or
+    /// the cached text isn't valid JSON (should not happen in practice —
+    /// update_mcp_board_context only ever receives what the frontend
+    /// serializes — but a tool call reading a torn or stale value should
+    /// degrade to "nothing to report," never panic).
+    fn snapshot(&self) -> Option<McpBoardSnapshot> {
+        let raw = self.board.lock().ok()?;
+        if raw.is_empty() {
+            return None;
+        }
+        serde_json::from_str(&raw).ok()
+    }
+}
+
+// Pure (no `&self`, no AppHandle, no mutex) — this is the part every tool
+// test below exercises directly against a hand-built McpBoardSnapshot,
+// rather than through the #[tool] methods, which need a live KiraMcpServer
+// (and so, transitively, a real AppHandle — see the test module's own note
+// on why that stays out of reach here).
+
+fn mcp_board_summary_json(snapshot: Option<&McpBoardSnapshot>) -> serde_json::Value {
+    match snapshot {
+        Some(snapshot) => {
+            let nodes: Vec<_> =
+                snapshot.nodes.iter().take(MCP_BOARD_SUMMARY_LIMIT).map(mcp_node_summary_json).collect();
+            serde_json::json!({ "projectTitle": snapshot.project_title, "nodes": nodes })
+        }
+        None => serde_json::json!({ "projectTitle": "", "nodes": [] }),
+    }
+}
+
+fn mcp_search_board_json(snapshot: Option<&McpBoardSnapshot>, query: &str, limit: Option<u32>) -> Result<serde_json::Value, String> {
+    let query = query.trim();
+    if query.is_empty() {
+        return Err("query must not be empty".to_string());
+    }
+    let limit = limit.unwrap_or(10).clamp(1, 50) as usize;
+    let needle = query.to_lowercase();
+    let matches: Vec<_> = snapshot
+        .map(|snapshot| {
+            snapshot
+                .nodes
+                .iter()
+                .filter(|node| node.title.to_lowercase().contains(&needle) || node.content.to_lowercase().contains(&needle))
+                .take(limit)
+                .map(mcp_node_summary_json)
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    Ok(serde_json::json!({ "matches": matches }))
+}
+
+fn mcp_read_node_json(snapshot: Option<&McpBoardSnapshot>, id: &str) -> Result<serde_json::Value, String> {
+    let node = snapshot.and_then(|snapshot| snapshot.nodes.iter().find(|node| node.id == id));
+    match node {
+        Some(node) => Ok(serde_json::json!({ "kind": node.kind, "id": node.id, "title": node.title, "content": node.content })),
+        None => Err(format!("no node with id {id}")),
+    }
+}
+
+/// Builds the exact `kira:mcp-propose-idea` payload (contract §6.2) — a
+/// stale `anchor_node_id` (not found in `snapshot`) is dropped entirely,
+/// both fields together, never id-without-kind (contract §5.4). Separated
+/// from the actual `app.emit(...)` call so the payload shape itself — the
+/// part a regression would actually land in — is testable without an
+/// AppHandle.
+fn mcp_propose_idea_payload(
+    snapshot: Option<&McpBoardSnapshot>,
+    title: &str,
+    content: &str,
+    anchor_node_id: Option<&str>,
+) -> Result<serde_json::Value, String> {
+    let title = title.trim();
+    if title.is_empty() {
+        return Err("title must not be empty".to_string());
+    }
+    let resolved_kind = anchor_node_id.and_then(|id| {
+        snapshot.and_then(|snapshot| snapshot.nodes.iter().find(|node| node.id == id).map(|node| node.kind.clone()))
+    });
+    let (anchor_node_id, anchor_node_kind) = match resolved_kind {
+        Some(kind) => (Some(anchor_node_id.expect("resolved_kind implies anchor_node_id was Some")), Some(kind)),
+        None => (None, None),
+    };
+    Ok(serde_json::json!({
+        "title": title,
+        "content": content,
+        "anchorNodeId": anchor_node_id,
+        "anchorNodeKind": anchor_node_kind,
+    }))
+}
+
+#[rmcp::tool_router]
+impl KiraMcpServer {
+    #[rmcp::tool(description = "The open project's title plus its most important nodes.")]
+    async fn read_board_summary(&self) -> Result<rmcp::model::CallToolResult, rmcp::ErrorData> {
+        let body = mcp_board_summary_json(self.snapshot().as_ref());
+        Ok(rmcp::model::CallToolResult::success(vec![rmcp::model::ContentBlock::text(body.to_string())]))
+    }
+
+    #[rmcp::tool(description = "Search the open board's nodes by a title/content substring.")]
+    fn search_board(
+        &self,
+        rmcp::handler::server::wrapper::Parameters(args): rmcp::handler::server::wrapper::Parameters<SearchBoardArgs>,
+    ) -> Result<rmcp::model::CallToolResult, rmcp::ErrorData> {
+        let body = mcp_search_board_json(self.snapshot().as_ref(), &args.query, args.limit)
+            .map_err(|reason| rmcp::ErrorData::invalid_params(reason, None))?;
+        Ok(rmcp::model::CallToolResult::success(vec![rmcp::model::ContentBlock::text(body.to_string())]))
+    }
+
+    #[rmcp::tool(description = "Read one node's full title and content by id.")]
+    fn read_node(
+        &self,
+        rmcp::handler::server::wrapper::Parameters(args): rmcp::handler::server::wrapper::Parameters<ReadNodeArgs>,
+    ) -> Result<rmcp::model::CallToolResult, rmcp::ErrorData> {
+        let body = mcp_read_node_json(self.snapshot().as_ref(), &args.id)
+            .map_err(|reason| rmcp::ErrorData::invalid_params(reason, None))?;
+        Ok(rmcp::model::CallToolResult::success(vec![rmcp::model::ContentBlock::text(body.to_string())]))
+    }
+
+    #[rmcp::tool(
+        description = "Propose a new idea node. Never written to the canvas directly — always \
+                        queued for the user's own review in KIRA's \"Cần bạn\" tab."
+    )]
+    fn propose_idea(
+        &self,
+        rmcp::handler::server::wrapper::Parameters(args): rmcp::handler::server::wrapper::Parameters<ProposeIdeaArgs>,
+    ) -> Result<rmcp::model::CallToolResult, rmcp::ErrorData> {
+        let payload = mcp_propose_idea_payload(
+            self.snapshot().as_ref(),
+            &args.title,
+            &args.content,
+            args.anchor_node_id.as_deref(),
+        )
+        .map_err(|reason| rmcp::ErrorData::invalid_params(reason, None))?;
+        self.app
+            .emit(MCP_PROPOSE_IDEA_EVENT, payload.to_string())
+            .map_err(|error| rmcp::ErrorData::internal_error(error.to_string(), None))?;
+        Ok(rmcp::model::CallToolResult::success(vec![rmcp::model::ContentBlock::text(
+            serde_json::json!({ "accepted": true, "message": "Proposal sent to KIRA's review queue (\"Cần bạn\")." })
+                .to_string(),
+        )]))
+    }
+}
+
+#[rmcp::tool_handler]
+impl rmcp::ServerHandler for KiraMcpServer {
+    fn get_info(&self) -> rmcp::model::ServerConfig {
+        rmcp::model::ServerConfig::new(rmcp::model::ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(rmcp::model::Implementation::from_build_env())
+            .with_protocol_version(rmcp::model::ProtocolVersion::V_2024_11_05)
+            .with_instructions(
+                "Tools: read_board_summary, search_board(query, limit?), read_node(id), \
+                 propose_idea(title, content, anchorNodeId?). propose_idea never writes the \
+                 canvas directly — it always queues a pending proposal in KIRA's own review tab."
+                    .to_string(),
+            )
+    }
+}
+
+/// Runs on its own OS thread with its own tokio runtime (contract §3.4) —
+/// the rest of this codebase is deliberately sync (even its HTTP client use,
+/// reqwest's "blocking" feature), so this is the one place that needs an
+/// async executor, scoped to exactly as long as the MCP server is enabled.
+fn run_mcp_server_blocking(
+    std_listener: std::net::TcpListener,
+    app: AppHandle,
+    token: String,
+    board: Arc<Mutex<String>>,
+    shutdown_rx: tokio::sync::oneshot::Receiver<()>,
+) {
+    let runtime = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            eprintln!("KIRA MCP server: could not start its runtime: {error}");
+            return;
+        }
+    };
+    runtime.block_on(async move {
+        let listener = match tokio::net::TcpListener::from_std(std_listener) {
+            Ok(listener) => listener,
+            Err(error) => {
+                eprintln!("KIRA MCP server: could not adopt its listener: {error}");
+                return;
+            }
+        };
+        let service: rmcp::transport::streamable_http_server::tower::StreamableHttpService<
+            KiraMcpServer,
+            rmcp::transport::streamable_http_server::session::local::LocalSessionManager,
+        > = rmcp::transport::streamable_http_server::tower::StreamableHttpService::new(
+            move || Ok(KiraMcpServer::new(app.clone(), Arc::clone(&board))),
+            rmcp::transport::streamable_http_server::session::local::LocalSessionManager::default().into(),
+            rmcp::transport::streamable_http_server::tower::StreamableHttpServerConfig::default(),
+        );
+        let auth_token: Arc<str> = Arc::from(token.as_str());
+        let router = axum::Router::new()
+            .route_service("/mcp", service)
+            .layer(axum::middleware::from_fn_with_state(auth_token, mcp_auth_middleware));
+        if let Err(error) = axum::serve(listener, router)
+            .with_graceful_shutdown(async move {
+                let _ = shutdown_rx.await;
+            })
+            .await
+        {
+            eprintln!("KIRA MCP server exited with an error: {error}");
+        }
+    });
+}
+
+#[tauri::command]
+fn update_mcp_board_context(state: State<'_, McpBoardState>, board_json: String) -> Result<(), String> {
+    let mut board = state.0.lock().map_err(|error| error.to_string())?;
+    *board = board_json;
+    Ok(())
+}
+
+#[tauri::command]
+fn get_mcp_server_status(state: State<'_, McpServerState>) -> Result<McpServerInfo, String> {
+    let guard = state.0.lock().map_err(|error| error.to_string())?;
+    Ok(mcp_server_info_from_handle(guard.as_ref()))
+}
+
+/// Idempotent while already running: returns the existing port/token rather
+/// than rotating them out from under a client that is already connected
+/// (contract §3.2) — only an explicit stop, then a fresh start, rotates the
+/// token.
+#[tauri::command]
+fn start_mcp_server(
+    app: AppHandle,
+    server_state: State<'_, McpServerState>,
+    board_state: State<'_, McpBoardState>,
+) -> Result<McpServerInfo, String> {
+    let mut guard = server_state.0.lock().map_err(|error| error.to_string())?;
+    if let Some(existing) = guard.as_ref() {
+        return Ok(mcp_server_info_from_handle(Some(existing)));
+    }
+
+    // Bound synchronously, in the calling thread, before anything else: a
+    // port already in use (another KIRA instance, or an unrelated process)
+    // fails here with a clear error. No silent fallback to an OS-assigned
+    // ephemeral port — that would quietly invalidate whatever config the
+    // user already pasted into Claude Desktop (contract §3.1).
+    let std_listener = std::net::TcpListener::bind(MCP_SERVER_ADDR).map_err(|error| {
+        format!("Could not start the MCP server on {MCP_SERVER_ADDR}: {error}")
+    })?;
+    std_listener.set_nonblocking(true).map_err(|error| error.to_string())?;
+    let port = std_listener.local_addr().map_err(|error| error.to_string())?.port();
+
+    let token = generate_mcp_token();
+    let board = Arc::clone(&board_state.0);
+    let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel();
+    let app_for_thread = app.clone();
+    let token_for_thread = token.clone();
+    let join_handle = thread::spawn(move || {
+        run_mcp_server_blocking(std_listener, app_for_thread, token_for_thread, board, shutdown_rx);
+    });
+
+    *guard = Some(McpServerHandle { port, token: token.clone(), shutdown_tx, join_handle });
+    Ok(McpServerInfo { enabled: true, port: Some(port), token: Some(token) })
+}
+
+/// Clears the board cache too (not just the server handle): off should
+/// leave nothing resident in memory, not just nothing listening (contract
+/// §6.1).
+#[tauri::command]
+fn stop_mcp_server(
+    server_state: State<'_, McpServerState>,
+    board_state: State<'_, McpBoardState>,
+) -> Result<(), String> {
+    let handle = {
+        let mut guard = server_state.0.lock().map_err(|error| error.to_string())?;
+        guard.take()
+    };
+    if let Some(handle) = handle {
+        let _ = handle.shutdown_tx.send(());
+        // Joined (not just signalled) so a start_mcp_server called right
+        // after this one never races the still-closing old listener for
+        // the port.
+        let _ = handle.join_handle.join();
+    }
+    let mut board = board_state.0.lock().map_err(|error| error.to_string())?;
+    board.clear();
+    Ok(())
+}
+
+#[tauri::command]
+fn build_mcp_client_config(server_state: State<'_, McpServerState>, target: String) -> Result<String, String> {
+    let guard = server_state.0.lock().map_err(|error| error.to_string())?;
+    let handle = guard.as_ref().ok_or_else(|| {
+        "The MCP server is off — turn it on first, then copy the config.".to_string()
+    })?;
+    let url = format!("http://127.0.0.1:{}/mcp", handle.port);
+    match target.as_str() {
+        "claude_desktop" => {
+            let config = serde_json::json!({
+                "kira": {
+                    "type": "http",
+                    "url": url,
+                    "headers": { "Authorization": format!("Bearer {}", handle.token) },
+                }
+            });
+            serde_json::to_string_pretty(&config).map_err(|error| error.to_string())
+        }
+        "claude_code_cli" => Ok(format!(
+            "claude mcp add --transport http kira {url} --header \"Authorization: Bearer {}\"",
+            handle.token
+        )),
+        other => Err(format!("Unknown config target: {other}")),
+    }
+}
+
 pub fn run() {
     tauri::Builder::default()
         .manage(CaptureContextState::default())
+        .manage(McpServerState::default())
+        .manage(McpBoardState::default())
         .manage(CodexLoginState::default())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
@@ -5422,7 +5922,12 @@ pub fn run() {
             codex_login,
             codex_cancel_login,
             codex_logout,
-            claude_code_open_login_terminal
+            claude_code_open_login_terminal,
+            update_mcp_board_context,
+            get_mcp_server_status,
+            start_mcp_server,
+            stop_mcp_server,
+            build_mcp_client_config
         ])
         .run(tauri::generate_context!())
         .expect("error while running KIRA desktop shell");
@@ -7804,6 +8309,266 @@ mod tests {
         assert!(error.contains("unreadable"), "unhelpful error: {error}");
 
         let _ = fs::remove_dir_all(project_dir);
+    }
+
+    // ---- MCP server (docs/design/mcp-server-contract.md, §8) ----------
+    //
+    // What's genuinely unit-testable here stops at the Tauri command
+    // boundary: start_mcp_server/stop_mcp_server/get_mcp_server_status all
+    // take a real `AppHandle` (this file's alias for `tauri::AppHandle<
+    // tauri_runtime_wry::Wry<_>>`), and `tauri::test::mock_app()` — the
+    // crate's own way to get one in a test — hands back an
+    // `AppHandle<MockRuntime>` instead. Tried directly (not assumed): adding
+    // `tauri = { features = ["test"] }` as a dev-dependency and assigning
+    // `app.handle().clone()` to an `AppHandle` fails to compile with
+    // `expected AppHandle<Wry<_>>, found AppHandle<MockRuntime>` — the two
+    // are different concrete types, confirmed by the compiler, not
+    // inferred. No test in this file's existing ~80 tests works around that
+    // either (none needs an AppHandle at all), so this is an existing,
+    // accepted boundary of this codebase, not a gap this task introduces.
+    // The dependency was reverted after confirming this.
+    //
+    // What's below instead: every pure decision — the constant-time
+    // compare, the bearer-header parsing, and all four tools' actual
+    // search/read/propose logic (refactored into mcp_*_json free functions
+    // precisely so they're reachable without a KiraMcpServer, i.e. without
+    // an AppHandle) — plus a standalone reproduction of the bind/serve/
+    // graceful-shutdown/join lifecycle `run_mcp_server_blocking` depends on,
+    // proving that mechanism actually releases the port, on an ephemeral
+    // port rather than the real fixed one (§3.1's 47654) so this never
+    // conflicts with an actual running KIRA instance on the test machine.
+
+    #[test]
+    fn constant_time_eq_accepts_only_the_exact_same_bytes() {
+        assert!(mcp_constant_time_eq(b"same-token-value", b"same-token-value"));
+        // A difference at the start, the middle, and the end — not just one
+        // position — since a short-circuiting implementation could still
+        // pass a middle-only check.
+        assert!(!mcp_constant_time_eq(b"Xame-token-value", b"same-token-value"));
+        assert!(!mcp_constant_time_eq(b"same-tXken-value", b"same-token-value"));
+        assert!(!mcp_constant_time_eq(b"same-token-valuX", b"same-token-value"));
+        // Different lengths reject without reading past the shorter one's
+        // bounds (this would panic on an out-of-bounds index if it didn't).
+        assert!(!mcp_constant_time_eq(b"short", b"much-longer-value"));
+        assert!(!mcp_constant_time_eq(b"much-longer-value", b"short"));
+        assert!(!mcp_constant_time_eq(b"", b"nonempty"));
+        assert!(mcp_constant_time_eq(b"", b""));
+    }
+
+    #[test]
+    fn extract_bearer_token_handles_missing_malformed_and_well_formed_headers() {
+        let mut headers = axum::http::HeaderMap::new();
+        assert_eq!(extract_bearer_token(&headers), None, "no header at all");
+
+        headers.insert(axum::http::header::AUTHORIZATION, "Bearer abc123".parse().unwrap());
+        assert_eq!(extract_bearer_token(&headers), Some("abc123".to_string()));
+
+        headers.insert(axum::http::header::AUTHORIZATION, "Basic abc123".parse().unwrap());
+        assert_eq!(extract_bearer_token(&headers), None, "wrong scheme");
+
+        headers.insert(axum::http::header::AUTHORIZATION, "Bearer".parse().unwrap());
+        assert_eq!(extract_bearer_token(&headers), None, "scheme with no token and no space");
+
+        headers.insert(axum::http::header::AUTHORIZATION, "".parse().unwrap());
+        assert_eq!(extract_bearer_token(&headers), None, "empty header value");
+    }
+
+    fn fixture_snapshot() -> McpBoardSnapshot {
+        McpBoardSnapshot {
+            project_title: "Quiet interiors".to_string(),
+            nodes: vec![
+                McpBoardNode {
+                    kind: "idea".to_string(),
+                    id: "idea-1".to_string(),
+                    title: "Warm metal, close crop".to_string(),
+                    content: "Brushed brass under low light, shot tight on the handle.".to_string(),
+                },
+                McpBoardNode {
+                    kind: "image".to_string(),
+                    id: "img-1".to_string(),
+                    title: "Archive shelves".to_string(),
+                    content: "Soft shadow, museum storage, sage walls.".to_string(),
+                },
+            ],
+        }
+    }
+
+    #[test]
+    fn search_board_matches_title_or_content_case_insensitively() {
+        let snapshot = fixture_snapshot();
+        let result = mcp_search_board_json(Some(&snapshot), "BRASS", None).expect("ok");
+        let matches = result["matches"].as_array().expect("matches array");
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0]["id"], "idea-1");
+        assert_eq!(matches[0]["snippet"], "Brushed brass under low light, shot tight on the handle.");
+
+        let result = mcp_search_board_json(Some(&snapshot), "shadow", None).expect("ok");
+        assert_eq!(result["matches"].as_array().expect("matches array").len(), 1);
+        assert_eq!(result["matches"][0]["id"], "img-1");
+    }
+
+    #[test]
+    fn search_board_rejects_empty_query_and_clamps_limit() {
+        let snapshot = fixture_snapshot();
+        let error = mcp_search_board_json(Some(&snapshot), "   ", None).expect_err("empty query");
+        assert_eq!(error, "query must not be empty");
+
+        // limit 0 clamps up to 1, not down to nothing.
+        let result = mcp_search_board_json(Some(&snapshot), "a", Some(0)).expect("ok");
+        assert_eq!(result["matches"].as_array().expect("matches array").len(), 1);
+    }
+
+    #[test]
+    fn search_board_with_no_board_pushed_yet_returns_no_matches_not_an_error() {
+        let result = mcp_search_board_json(None, "brass", None).expect("ok, just empty");
+        assert_eq!(result["matches"].as_array().expect("matches array").len(), 0);
+    }
+
+    #[test]
+    fn read_node_returns_full_content_for_a_known_id() {
+        let snapshot = fixture_snapshot();
+        let result = mcp_read_node_json(Some(&snapshot), "img-1").expect("known id");
+        assert_eq!(result["kind"], "image");
+        assert_eq!(result["title"], "Archive shelves");
+        assert_eq!(result["content"], "Soft shadow, museum storage, sage walls.");
+    }
+
+    #[test]
+    fn read_node_rejects_an_unknown_id_by_name() {
+        let snapshot = fixture_snapshot();
+        let error = mcp_read_node_json(Some(&snapshot), "idea-missing").expect_err("unknown id");
+        assert_eq!(error, "no node with id idea-missing");
+
+        let error = mcp_read_node_json(None, "idea-missing").expect_err("no board pushed yet either");
+        assert_eq!(error, "no node with id idea-missing");
+    }
+
+    #[test]
+    fn propose_idea_payload_resolves_a_known_anchor() {
+        let snapshot = fixture_snapshot();
+        let payload = mcp_propose_idea_payload(Some(&snapshot), "New idea", "Some content", Some("img-1"))
+            .expect("ok");
+        assert_eq!(payload["title"], "New idea");
+        assert_eq!(payload["content"], "Some content");
+        assert_eq!(payload["anchorNodeId"], "img-1");
+        assert_eq!(payload["anchorNodeKind"], "image");
+    }
+
+    #[test]
+    fn propose_idea_payload_drops_a_stale_anchor_entirely_not_just_its_kind() {
+        let snapshot = fixture_snapshot();
+        let payload = mcp_propose_idea_payload(Some(&snapshot), "New idea", "Some content", Some("no-such-id"))
+            .expect("still succeeds — a stale anchor doesn't fail the whole proposal");
+        assert!(payload["anchorNodeId"].is_null(), "id must be dropped, not left dangling without a kind");
+        assert!(payload["anchorNodeKind"].is_null());
+    }
+
+    #[test]
+    fn propose_idea_payload_without_an_anchor_at_all() {
+        let payload = mcp_propose_idea_payload(None, "New idea", "", None).expect("ok, no board, no anchor");
+        assert_eq!(payload["title"], "New idea");
+        assert_eq!(payload["content"], "");
+        assert!(payload["anchorNodeId"].is_null());
+        assert!(payload["anchorNodeKind"].is_null());
+    }
+
+    #[test]
+    fn propose_idea_payload_rejects_an_empty_title() {
+        let error = mcp_propose_idea_payload(None, "   ", "content", None).expect_err("empty title");
+        assert_eq!(error, "title must not be empty");
+    }
+
+    #[test]
+    fn board_summary_json_reports_an_empty_board_when_nothing_has_been_pushed() {
+        let body = mcp_board_summary_json(None);
+        assert_eq!(body["projectTitle"], "");
+        assert_eq!(body["nodes"].as_array().expect("nodes array").len(), 0);
+    }
+
+    #[test]
+    fn board_summary_json_caps_at_the_summary_limit() {
+        let many_nodes = (0..(MCP_BOARD_SUMMARY_LIMIT + 5))
+            .map(|index| McpBoardNode {
+                kind: "idea".to_string(),
+                id: format!("idea-{index}"),
+                title: format!("Idea {index}"),
+                content: String::new(),
+            })
+            .collect();
+        let snapshot = McpBoardSnapshot { project_title: "Big board".to_string(), nodes: many_nodes };
+        let body = mcp_board_summary_json(Some(&snapshot));
+        assert_eq!(body["nodes"].as_array().expect("nodes array").len(), MCP_BOARD_SUMMARY_LIMIT);
+    }
+
+    /// Reproduces exactly the lifecycle run_mcp_server_blocking depends on —
+    /// bind, serve behind the real auth middleware, signal shutdown, join,
+    /// bind again — without needing an AppHandle (see this test module's own
+    /// note above for why that stays out of reach). An ephemeral port
+    /// (`127.0.0.1:0`), not the real fixed 47654, so this never conflicts
+    /// with an actual running KIRA instance on the machine running the test.
+    #[test]
+    fn server_lifecycle_releases_its_port_after_a_graceful_shutdown() {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .expect("build a tokio runtime for this test");
+
+        let std_listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind an ephemeral port");
+        std_listener.set_nonblocking(true).expect("set nonblocking");
+        let port = std_listener.local_addr().expect("local addr").port();
+        let token = "test-token-value".to_string();
+        let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel();
+
+        let server_thread = {
+            let token = token.clone();
+            thread::spawn(move || {
+                runtime.block_on(async move {
+                    let listener = tokio::net::TcpListener::from_std(std_listener).expect("adopt listener");
+                    let auth_token: Arc<str> = Arc::from(token.as_str());
+                    let router = axum::Router::new()
+                        .route("/ping", axum::routing::get(|| async { "pong" }))
+                        .layer(axum::middleware::from_fn_with_state(auth_token, mcp_auth_middleware));
+                    axum::serve(listener, router)
+                        .with_graceful_shutdown(async move {
+                            let _ = shutdown_rx.await;
+                        })
+                        .await
+                        .expect("serve until shutdown");
+                });
+            })
+        };
+
+        // Give the server a moment to actually start accepting before this
+        // probes it — bind already succeeded synchronously above, but the
+        // accept loop itself starts inside the spawned thread.
+        thread::sleep(Duration::from_millis(50));
+
+        // Unauthenticated request: 401, not 200 and not a connection error —
+        // proves the auth layer is actually in front of the route, not
+        // bypassed.
+        let unauthorized = reqwest::blocking::Client::new()
+            .get(format!("http://127.0.0.1:{port}/ping"))
+            .send()
+            .expect("request should reach the server");
+        assert_eq!(unauthorized.status(), reqwest::StatusCode::UNAUTHORIZED);
+
+        // Authenticated request: through to the route.
+        let authorized = reqwest::blocking::Client::new()
+            .get(format!("http://127.0.0.1:{port}/ping"))
+            .bearer_auth(&token)
+            .send()
+            .expect("request should reach the server");
+        assert_eq!(authorized.status(), reqwest::StatusCode::OK);
+        assert_eq!(authorized.text().expect("body"), "pong");
+
+        shutdown_tx.send(()).expect("send shutdown signal");
+        server_thread.join().expect("server thread must exit cleanly");
+
+        // The real proof this task's "tắt → không listen" / "port free
+        // again" requirement cares about: binding the SAME port again must
+        // succeed now that the server has actually released it.
+        let rebind = std::net::TcpListener::bind(format!("127.0.0.1:{port}"));
+        assert!(rebind.is_ok(), "port {port} should be free again after graceful shutdown, got {rebind:?}");
     }
 }
 
