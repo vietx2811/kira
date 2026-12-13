@@ -2,7 +2,7 @@ import { Bot, Check, Database, ShieldCheck, Sparkles } from 'lucide-react'
 import { Button } from '@/components/base/buttons/button'
 import { Badge } from '@/components/base/badges/badges'
 import type { AiTaskRoute } from '@/kira/ai/aiProviderDomain'
-import { aiTaskLabels } from '@/kira/ai/aiProviderDomain'
+import { aiTaskLabel, aiTaskRouteProviderNameLabel, aiTaskRouteReasonLabel } from '@/kira/ai/aiProviderDomain'
 
 function ChipGrid({ children }: { children: React.ReactNode }) {
   return <div className="flex flex-wrap gap-2">{children}</div>
@@ -56,9 +56,9 @@ export function SettingsAdvancedTab({
           <div className="flex flex-col gap-1.5" aria-label={t('settings.advanced.routingPreviewAria')}>
             {taskRoutes.map((route) => (
               <div className="flex items-center gap-3 text-sm" key={route.task}>
-                <span className="w-40 shrink-0 text-tertiary">{aiTaskLabels[route.task]}</span>
-                <strong className="font-semibold text-primary">{route.providerName}</strong>
-                <em className="not-italic text-xs text-tertiary">{route.reason}</em>
+                <span className="w-40 shrink-0 text-tertiary">{aiTaskLabel(route.task, t)}</span>
+                <strong className="font-semibold text-primary">{aiTaskRouteProviderNameLabel(route, t)}</strong>
+                <em className="not-italic text-xs text-tertiary">{aiTaskRouteReasonLabel(route.reason, t)}</em>
               </div>
             ))}
           </div>

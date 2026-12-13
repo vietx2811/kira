@@ -14,10 +14,11 @@ import {
   addableProviderTypes,
   aiProviderKeyHelp,
   aiProviderStatusCopy,
-  aiProviderStatusLabels,
+  aiProviderStatusLabel,
   aiProviderTypeLabels,
+  aiTaskGroupLabel,
   aiTaskGroups,
-  aiTaskLabels,
+  aiTaskLabel,
   cancelCodexLogin,
   codexLogout,
   formatMetadataTime,
@@ -128,7 +129,7 @@ export function SettingsAiProvidersTab({
     const connected = provider.status === 'connected'
     const busy = connectingId === provider.id || (provider.type === 'codex' && codexLoginBusy)
     const result = connectResult[provider.id]
-    const keyHelp = aiProviderKeyHelp(provider.type)
+    const keyHelp = aiProviderKeyHelp(provider.type, t)
     let action: React.ReactNode
     if (provider.type === 'codex') {
       action = connected ? (
@@ -306,7 +307,7 @@ export function SettingsAiProvidersTab({
             {aiProviderTypeLabels[provider.type]}
           </em>
         </span>
-        <small className="shrink-0 text-xs text-tertiary">{aiProviderStatusLabels[provider.status]}</small>
+        <small className="shrink-0 text-xs text-tertiary">{aiProviderStatusLabel(provider.status, t)}</small>
       </Button>
     )
   }
@@ -371,17 +372,17 @@ export function SettingsAiProvidersTab({
               <div className="flex flex-col gap-0.5">
                 <strong className="text-md font-semibold text-primary">{activeProvider.name}</strong>
                 <span className="text-sm text-tertiary">
-                  {aiProviderTypeLabels[activeProvider.type]} · {aiProviderStatusCopy[activeProvider.status]}
+                  {aiProviderTypeLabels[activeProvider.type]} · {aiProviderStatusCopy(activeProvider.status, t)}
                 </span>
               </div>
               <Badge color={activeProvider.status === 'connected' ? 'success' : activeProvider.status === 'key_missing' ? 'warning' : 'gray'} size="md">
-                {aiProviderStatusLabels[activeProvider.status]}
+                {aiProviderStatusLabel(activeProvider.status, t)}
               </Badge>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <Input
-                label="Name"
+                label={t('settings.ai.field.name')}
                 size="sm"
                 value={activeProvider.name}
                 onChange={(value) => onProviderChange(activeProvider.id, { name: value })}
@@ -389,7 +390,7 @@ export function SettingsAiProvidersTab({
               />
               {activeProvider.discoveredModels && activeProvider.discoveredModels.length > 0 ? (
                 <StringSelect
-                  label="Model"
+                  label={t('settings.ai.field.model')}
                   value={activeProvider.model}
                   onChange={(value) => onProviderChange(activeProvider.id, { model: value })}
                   options={activeProvider.discoveredModels.map((model) => ({ value: model, label: activeProvider.discoveredModelLabels?.[model] ?? model }))}
@@ -397,7 +398,7 @@ export function SettingsAiProvidersTab({
                 />
               ) : (
                 <Input
-                  label="Model"
+                  label={t('settings.ai.field.model')}
                   size="sm"
                   value={activeProvider.model}
                   onChange={(value) => onProviderChange(activeProvider.id, { model: value })}
@@ -409,12 +410,12 @@ export function SettingsAiProvidersTab({
             {activeProvider.type !== 'codex' && activeProvider.type !== 'claude_code' && (
               <details className="border-y border-secondary py-3">
                 <summary className="flex cursor-pointer items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold text-primary">Advanced</h3>
-                  <span className="text-xs text-tertiary">Auth mode · Base URL</span>
+                  <h3 className="text-sm font-semibold text-primary">{t('settings.ai.advanced.title')}</h3>
+                  <span className="text-xs text-tertiary">{t('settings.ai.advanced.subtitle')}</span>
                 </summary>
                 <div className="mt-3 grid grid-cols-2 gap-3">
                   <StringSelect
-                    label="Auth mode"
+                    label={t('settings.ai.field.authMode')}
                     value={activeProvider.authMode}
                     onChange={(value) => onProviderChange(activeProvider.id, { authMode: value as AiAuthMode })}
                     options={[
@@ -427,10 +428,10 @@ export function SettingsAiProvidersTab({
                     size="sm"
                   />
                   <Input
-                    label="Base URL"
+                    label={t('settings.ai.field.baseUrl')}
                     size="sm"
                     value={activeProvider.baseUrl ?? ''}
-                    placeholder={activeProvider.authMode === 'local' ? 'local runtime' : 'https://api.example.com/v1'}
+                    placeholder={activeProvider.authMode === 'local' ? t('settings.ai.field.localRuntimePlaceholder') : 'https://api.example.com/v1'}
                     onChange={(value) => onProviderChange(activeProvider.id, { baseUrl: value })}
                     isDisabled={activeProvider.authMode === 'local'}
                   />
@@ -438,10 +439,9 @@ export function SettingsAiProvidersTab({
 
                 {activeProvider.authMode === 'oauth' && (
                   <div className="mt-3 flex flex-col gap-1 border-y border-warning-secondary bg-warning-secondary px-3 py-3">
-                    <strong className="text-sm font-semibold text-warning-primary">OAuth is for enterprise gateways only</strong>
+                    <strong className="text-sm font-semibold text-warning-primary">{t('settings.ai.advanced.oauthWarningTitle')}</strong>
                     <span className="text-sm text-warning-primary">
-                      Claude Pro/Max and ChatGPT Plus subscriptions cannot be connected by OAuth. Since February 2026 Anthropic and OpenAI restrict
-                      subscription tokens to their own apps. For Claude or OpenAI, switch this profile to <strong>API key</strong> and bring your own key.
+                      {t('settings.ai.advanced.oauthWarningBody1')} <strong>{t('settings.ai.field.apiKey')}</strong> {t('settings.ai.advanced.oauthWarningBody2')}
                     </span>
                   </div>
                 )}
@@ -481,19 +481,19 @@ export function SettingsAiProvidersTab({
                             void cancelCodexLogin()
                           }}
                         >
-                          Cancel
+                          {t('common.cancel')}
                         </Button>
                       )}
                     </div>
                     <details>
-                      <summary className="cursor-pointer text-sm font-medium text-brand-secondary">Use an API key instead</summary>
+                      <summary className="cursor-pointer text-sm font-medium text-brand-secondary">{t('settings.ai.codex.useApiKeyInstead')}</summary>
                       <CodexApiKeyField busy={codexLoginBusy} onSubmit={(key) => startCodexLogin('api-key', key)} />
                     </details>
                   </div>
                 )}
                 {codexLoginEvent?.type === 'oauth_url' && (
                   <p className="text-sm text-tertiary">
-                    Opened a sign-in tab. Didn&rsquo;t see it?{' '}
+                    {t('settings.ai.codex.openedSignInTab')}{' '}
                     <a
                       href={codexLoginEvent.url}
                       className="text-brand-secondary underline"
@@ -502,13 +502,13 @@ export function SettingsAiProvidersTab({
                         window.open(codexLoginEvent.url, '_blank', 'noopener,noreferrer')
                       }}
                     >
-                      Open it again
+                      {t('settings.ai.codex.openItAgain')}
                     </a>
                   </p>
                 )}
                 {codexLoginBusy && codexLoginSlow && (
                   <p className="text-sm text-tertiary">
-                    Still waiting on the browser sign-in. Finish it in the opened tab, or{' '}
+                    {t('settings.ai.codex.stillWaiting')}{' '}
                     <a
                       href="#"
                       className="text-brand-secondary underline"
@@ -517,15 +517,15 @@ export function SettingsAiProvidersTab({
                         void cancelCodexLogin()
                       }}
                     >
-                      cancel
+                      {t('settings.ai.codex.cancelLink')}
                     </a>{' '}
-                    and try a sign-in code instead.
+                    {t('settings.ai.codex.trySignInCode')}
                   </p>
                 )}
                 {codexLoginEvent?.type === 'device_code' && (
                   <div className="flex flex-wrap items-center gap-2 rounded-lg bg-secondary p-3 text-sm">
                     <span>
-                      Open{' '}
+                      {t('settings.ai.codex.openPrefix')}{' '}
                       <a
                         href={codexLoginEvent.verificationUrl}
                         className="text-brand-secondary underline"
@@ -536,7 +536,7 @@ export function SettingsAiProvidersTab({
                       >
                         {codexLoginEvent.verificationUrl}
                       </a>{' '}
-                      and enter
+                      {t('settings.ai.codex.andEnter')}
                     </span>
                     <code className="rounded bg-primary px-1.5 py-0.5 font-mono text-xs">{codexLoginEvent.userCode}</code>
                     <Button
@@ -546,7 +546,7 @@ export function SettingsAiProvidersTab({
                         void navigator.clipboard.writeText(codexLoginEvent.userCode)
                       }}
                     >
-                      Copy
+                      {t('settings.ai.codex.copy')}
                     </Button>
                   </div>
                 )}
@@ -557,15 +557,15 @@ export function SettingsAiProvidersTab({
             ) : activeProvider.authMode !== 'local' ? (
               <div className="flex flex-col gap-1.5">
                 <Input
-                  label="API key"
+                  label={t('settings.ai.field.apiKey')}
                   size="sm"
                   type="password"
                   value={secretDrafts[activeProvider.id] ?? ''}
-                  placeholder={activeProvider.secretRef ? 'Stored in Keychain' : 'Paste your own API key (sk-…)'}
+                  placeholder={activeProvider.secretRef ? t('settings.ai.field.storedInKeychain') : t('settings.ai.pasteApiKey')}
                   onChange={(value) => setSecretDrafts((current) => ({ ...current, [activeProvider.id]: value }))}
                 />
                 {(() => {
-                  const help = aiProviderKeyHelp(activeProvider.type)
+                  const help = aiProviderKeyHelp(activeProvider.type, t)
                   return help ? (
                     <a className="text-sm text-brand-secondary underline" href={help.href} target="_blank" rel="noreferrer">
                       {help.label} ↗
@@ -586,11 +586,11 @@ export function SettingsAiProvidersTab({
                       setSecretDrafts((current) => ({ ...current, [activeProvider.id]: '' }))
                     }}
                   >
-                    Save key
+                    {t('settings.ai.saveKey')}
                   </Button>
                   {activeProvider.secretRef && (
                     <Button color="secondary" size="sm" onPress={() => onProviderSecretDelete(activeProvider.id)}>
-                      Remove key
+                      {t('settings.ai.removeKey')}
                     </Button>
                   )}
                 </>
@@ -602,7 +602,7 @@ export function SettingsAiProvidersTab({
                 isLoading={providerBusy?.id === activeProvider.id && providerBusy.action === 'test'}
                 onPress={() => void handleProviderTest(activeProvider.id)}
               >
-                Test
+                {t('settings.ai.test')}
               </Button>
               <Button
                 color="tertiary"
@@ -611,7 +611,7 @@ export function SettingsAiProvidersTab({
                 isLoading={providerBusy?.id === activeProvider.id && providerBusy.action === 'models'}
                 onPress={() => void handleProviderModelsList(activeProvider.id)}
               >
-                Models
+                {t('settings.ai.models')}
               </Button>
               {activeProvider.authMode !== 'local' && (
                 <Button color="link-destructive" size="sm" className="ml-auto" onPress={() => setPendingDeleteProviderId(activeProvider.id)}>
@@ -622,14 +622,14 @@ export function SettingsAiProvidersTab({
 
             <div className="flex flex-col gap-3 border-t border-secondary pt-3" aria-label={t('settings.ai.defaultTasksAria')}>
               {aiTaskGroups.map((group) => (
-                <div className="flex flex-col gap-1.5" key={group.label}>
-                  <span className="text-xs font-semibold text-tertiary uppercase">{group.label}</span>
+                <div className="flex flex-col gap-1.5" key={group.id}>
+                  <span className="text-xs font-semibold text-tertiary uppercase">{aiTaskGroupLabel(group.id, t)}</span>
                   <div className="grid grid-cols-2 gap-1.5">
                     {group.tasks.map((task) => (
                       <Checkbox
                         key={task}
                         size="sm"
-                        label={aiTaskLabels[task]}
+                        label={aiTaskLabel(task, t)}
                         isSelected={activeProvider.defaultFor.includes(task)}
                         onChange={() => onProviderTaskToggle(activeProvider.id, task)}
                       />

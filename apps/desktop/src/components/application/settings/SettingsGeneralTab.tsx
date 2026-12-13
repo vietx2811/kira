@@ -4,7 +4,7 @@ import { ButtonGroup, ButtonGroupItem } from '@/components/base/button-group/but
 import { StringSelect } from './StringSelect'
 import { PersonaSection } from './PersonaSection'
 import type { AiProviderProfile, AiRoutingMode } from '@/kira/ai/aiProviderDomain'
-import { aiRoutingLabels } from '@/kira/ai/aiProviderDomain'
+import { AI_ROUTING_MODES, aiRoutingLabel } from '@/kira/ai/aiProviderDomain'
 
 type TFn = (key: string, vars?: Record<string, string>) => string
 
@@ -50,7 +50,7 @@ export function SettingsGeneralTab({
           label={t('settings.general.routing')}
           value={routingMode}
           onChange={(value) => onRoutingModeChange(value as AiRoutingMode)}
-          options={Object.keys(aiRoutingLabels).map((mode) => ({ value: mode, label: aiRoutingLabels[mode as AiRoutingMode] }))}
+          options={AI_ROUTING_MODES.map((mode) => ({ value: mode, label: aiRoutingLabel(mode, t) }))}
           className="min-w-40"
           size="sm"
         />

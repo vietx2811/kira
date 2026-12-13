@@ -3,7 +3,7 @@ import { Button } from '@/components/base/buttons/button'
 import { Badge } from '@/components/base/badges/badges'
 import { Tooltip } from '@/components/base/tooltip/tooltip'
 import type { ExtensionInstallStatus } from '@/kira/ai/aiProviderDomain'
-import { extensionInstallTargets, extensionStatusForTarget } from '@/kira/ai/aiProviderDomain'
+import { extensionInstallTargets, extensionStatusForTarget, extensionTargetPrimary, extensionTargetSecondary } from '@/kira/ai/aiProviderDomain'
 import type { PinterestConnectionKnowledge } from '@/kira/pinterestConnection'
 import { classifyPinterestConnectionStatus, formatConnectionLastSeen } from '@/kira/pinterestConnection'
 
@@ -139,15 +139,15 @@ export function SettingsCaptureTab({
               </div>
               <div className="flex items-center gap-2">
                 <Button color="secondary" size="sm" onPress={() => onExtensionAction(target.installActionId)}>
-                  {target.primary}
+                  {extensionTargetPrimary(target.id, t)}
                 </Button>
-                <Tooltip title={target.secondary}>
+                <Tooltip title={extensionTargetSecondary(target.id, t)}>
                   <Button
                     color="tertiary"
                     size="sm"
                     iconLeading={ExternalLink}
                     onPress={() => onExtensionAction(target.settingsActionId)}
-                    aria-label={target.secondary}
+                    aria-label={extensionTargetSecondary(target.id, t)}
                   />
                 </Tooltip>
               </div>
