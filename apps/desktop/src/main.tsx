@@ -898,8 +898,8 @@ const UI_STRINGS: Record<string, { en: string; vi: string }> = {
   'onboarding.exit': { en: 'Exit setup', vi: 'Thoát thiết lập' },
   'onboarding.step.persona.title': { en: 'About you', vi: 'Về bạn' },
   'onboarding.step.persona.hint': {
-    en: 'Kira uses this on every request so you never repeat yourself. You can fill this in later from Settings.',
-    vi: 'Kira dùng cái này cho mọi yêu cầu, để bạn không phải lặp lại. Bạn có thể điền sau trong Settings.',
+    en: 'Kira starts every request with this, so you never repeat yourself. Saved to ~/.creative-os/user.json, which other creative tools can read too.',
+    vi: 'Kira đặt phần này trước mọi yêu cầu, để bạn không phải giới thiệu lại. Lưu ở ~/.creative-os/user.json, các công cụ sáng tạo khác cũng đọc được.',
   },
   'onboarding.step.ai.title': { en: 'Connect AI', vi: 'Kết nối AI' },
   'onboarding.step.ai.hint': { en: 'Pick one. You can add more or switch later in Settings.', vi: 'Chọn một đường. Bạn có thể thêm hoặc đổi sau trong Settings.' },
