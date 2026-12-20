@@ -6,20 +6,22 @@ This file is documentation only — it isn't bundled into the extension or read 
 
 ## Short description (≤132 characters, shown in search results)
 
-Drag any image or link straight from the page into your KIRA moodboard — no upload, no save-then-import.
+Drag any image, or send the whole page, straight into your KIRA moodboard — no upload, no save-then-import.
 
-(131 characters)
+(109 characters)
 
 ## Full description
 
 KIRA Capture is the browser companion to KIRA, a desktop moodboard and research canvas for
 designers and researchers building visual references.
 
-Instead of saving an image, switching to KIRA, and importing it, KIRA Capture lets you drag
+Instead of saving an image, switching to KIRA, and importing it, KIRA Capture lets you send
 material straight off any page into an open KIRA project:
 
-- Drag an image from any tab directly onto a KIRA canvas node
-- Right-click any image or link to send it to your current KIRA project
+- Hover any image to reveal a one-click save button, or drag it directly onto a KIRA canvas node
+- Right-click any image or page to send it to your current KIRA project
+- Save the image under the cursor, or the whole page, with a keyboard shortcut
+  (default `Alt+Shift+K` for an image, `Alt+Shift+P` for a page)
 - Works entirely on your own machine — KIRA Capture only ever talks to the KIRA desktop app
   running locally on the same computer; nothing is sent anywhere else
 
@@ -28,9 +30,9 @@ work standalone.
 
 ## Single purpose statement (required by CWS review)
 
-KIRA Capture's single purpose is to let the user send an image or link from the page they are
-viewing to their locally running KIRA desktop app, so it can be dropped onto a moodboard canvas
-without a manual save-then-import step.
+KIRA Capture's single purpose is to let the user send an image, or the page they are viewing, to
+their locally running KIRA desktop app, so it can be dropped onto a moodboard canvas without a
+manual save-then-import step.
 
 ## Permission justification (for the CWS/Edge "why do you need this" review fields)
 
@@ -39,17 +41,20 @@ without a manual save-then-import step.
   tabs the user hasn't acted on.
 - **`scripting`** — injects the drag-and-drop capture affordance into the current page only after
   the user invokes it via `activeTab`; not used to run scripts on arbitrary pages proactively.
-- **`contextMenus`** — adds the right-click "Send to KIRA" menu item.
+- **`contextMenus`** — adds the right-click "Capture Image to KIRA" / "Capture Page to KIRA" menu
+  items.
 - **`clipboardWrite`** — lets a captured item's reference be copied to the clipboard as a fallback
   when the drag target isn't available.
-- **`storage`** — stores the user's local KIRA connection state (e.g. which local port KIRA is
-  listening on) between sessions; no data leaves the machine.
+- **`storage`** — holds a capture that's waiting for the user to pick a destination, and a small
+  bounded retry queue for captures made while KIRA was closed; nothing here leaves the machine.
+- **`alarms`** — wakes the extension every couple of minutes to retry sending any captures still
+  queued because KIRA was closed when they were made. Does nothing when the queue is empty.
 - **Host permission `http://127.0.0.1:47653/*`** — the only network endpoint this extension talks
   to: the KIRA desktop app's own local server on the same machine. No remote host is contacted.
-- **Content script matches (`http://*/*`, `https://*/*`)** — required so the drag-into-KIRA
-  affordance is available on whatever page the user is viewing when they capture something; the
-  script is passive until the user initiates a capture and never transmits page content anywhere
-  except to the local KIRA app the user is running.
+- **Content script matches (`http://*/*`, `https://*/*`)** — required so the hover-to-save button,
+  drag-into-KIRA, and Alt+click capture affordances are available on whatever page the user is
+  viewing when they capture something; the script is passive until the user initiates a capture
+  and never transmits page content anywhere except to the local KIRA app the user is running.
 
 Note for reviewers: broad content-script host matches combined with `scripting` typically draws
 extra scrutiny — call out the "local-only, user-initiated" framing above explicitly in the CWS

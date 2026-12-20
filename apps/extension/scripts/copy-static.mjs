@@ -14,6 +14,7 @@ await copyFile(join(root, 'public', 'popup.css'), join(dist, 'popup.css'))
 await copyFile(join(root, 'public', 'drag-window.html'), join(dist, 'drag-window.html'))
 await copyFile(join(root, 'public', 'drag-window.css'), join(dist, 'drag-window.css'))
 await cp(join(root, 'public', 'icons'), join(dist, 'icons'), { recursive: true })
+await cp(join(root, 'public', '_locales'), join(dist, '_locales'), { recursive: true })
 
 const contentPath = join(dist, 'content.js')
 const contentScript = await readFile(contentPath, 'utf8')

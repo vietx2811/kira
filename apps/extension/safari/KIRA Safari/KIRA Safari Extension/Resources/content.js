@@ -1,5 +1,11 @@
 "use strict";
-const pendingCaptureKey = 'pendingCapture';
+// Mirrors i18n.ts's t(); duplicated (not imported) because this file is
+// bundled standalone — a content script, not a module (see the file-level
+// comment above), so it can't use a runtime import the way background.ts,
+// popup.ts and drag-window.ts do.
+function t(key, substitutions) {
+    return chrome.i18n.getMessage(key, substitutions) || key;
+}
 const dropPadId = 'kira-capture-drop-pad';
 const toastId = 'kira-capture-toast';
 // research 2026-11-09 §5#2: isCaptureUrl and parseCaptureUrl (main.tsx)
@@ -7,7 +13,7 @@ const toastId = 'kira-capture-toast';
 // silently failed app-side, and the extension still said "Saved". Sending
 // bytes instead is a later, deliberate decision; for now we just skip and
 // say so.
-const embeddedImageMessage = "Can't capture this image yet, it's embedded in the page.";
+const embeddedImageMessage = t('toastEmbeddedImage');
 let draggingCapture = null;
 let currentContext = null;
 let pendingComboCapture = null;
@@ -77,7 +83,7 @@ chrome.runtime.onMessage.addListener((message) => {
 });
 function saveHoveredImage() {
     if (!hoverTargetImage) {
-        showToast('Hover an image first');
+        showToast(t('toastHoverFirst'));
         return;
     }
     const capture = captureFromImage(hoverTargetImage);
@@ -403,8 +409,8 @@ function ensureHoverButton() {
     shadow.append(style);
     const button = document.createElement('button');
     button.type = 'button';
-    button.title = 'Save to KIRA';
-    button.setAttribute('aria-label', 'Save to KIRA');
+    button.title = t('hoverSaveButtonLabel');
+    button.setAttribute('aria-label', t('hoverSaveButtonLabel'));
     button.textContent = '+';
     button.addEventListener('mouseenter', () => window.clearTimeout(hideHoverButtonTimer));
     button.addEventListener('mouseleave', hideHoverButtonSoon);
@@ -450,7 +456,7 @@ async function revealDropPadWhenAvailable(pad, force) {
     await refreshCaptureContext({ force });
     if (!currentContext) {
         closeDropPad();
-        showToast('Mở Kira App để sử dụng tính năng này');
+        showToast(t('toastOpenKiraToUse'));
         return;
     }
     pad.classList.add('is-visible');
@@ -529,24 +535,24 @@ function ensureDropPad() {
     const pad = document.createElement('div');
     pad.id = dropPadId;
     pad.innerHTML = `
-    <section class="kira-capture-window" aria-label="KIRA capture targets">
+    <section class="kira-capture-window" aria-label="${escapeHtml(t('dropPadAriaLabel'))}">
       <div class="kira-capture-layout">
         <div class="kira-capture-undecided" data-drop-target="undecided">
           <div class="kira-folder-mark">
             <span>K</span>
           </div>
-          <strong>Drop image here</strong>
-          <span>KIRA Inbox</span>
+          <strong>${escapeHtml(t('dropPadUndecidedTitle'))}</strong>
+          <span>${escapeHtml(t('dropPadUndecidedSubtitle'))}</span>
         </div>
         <div class="kira-capture-main">
           <div class="kira-capture-brand">
             <strong>KIRA</strong>
-            <span data-role="file-title">Loading file</span>
+            <span data-role="file-title">${escapeHtml(t('dropPadLoadingFile'))}</span>
           </div>
           <div class="kira-capture-nodes" data-role="node-list"></div>
           <div class="kira-capture-create" data-drop-target="create">
             <span>+</span>
-            <input type="text" placeholder="Create or select node" autocomplete="off" />
+            <input type="text" placeholder="${escapeHtml(t('dropPadCreateOrSelectPlaceholder'))}" autocomplete="off" />
           </div>
           <div class="kira-capture-combo-list" role="listbox"></div>
         </div>
@@ -889,7 +895,7 @@ function handlePointerDropRelease(event) {
         return;
     }
     if (document.getElementById(dropPadId)?.classList.contains('is-visible')) {
-        showToast('Thả đúng vào khung KIRA để lưu');
+        showToast(t('toastDropOnPanel'));
     }
     hideDropPadSoon();
 }
@@ -927,13 +933,13 @@ function renderCaptureContext() {
     const title = pad.querySelector('[data-role="file-title"]');
     const nodeList = pad.querySelector('[data-role="node-list"]');
     if (title)
-        title.textContent = currentContext?.fileTitle || 'Open KIRA to target nodes';
+        title.textContent = currentContext?.fileTitle || t('dropPadOpenKiraForNodes');
     if (!nodeList)
         return;
     nodeList.innerHTML = '';
     const nodes = Array.isArray(currentContext?.nodes) ? currentContext.nodes.slice(0, 24) : [];
     if (nodes.length === 0) {
-        nodeList.innerHTML = '<div class="kira-node-card" data-drop-target="empty"><span class="kira-node-icon"></span><span class="kira-node-text"><strong>No nodes loaded</strong><span>Open KIRA or restart the desktop app</span></span></div>';
+        nodeList.innerHTML = `<div class="kira-node-card" data-drop-target="empty"><span class="kira-node-icon"></span><span class="kira-node-text"><strong>${escapeHtml(t('dropPadNoNodesTitle'))}</strong><span>${escapeHtml(t('dropPadNoNodesSubtitle'))}</span></span></div>`;
         return;
     }
     for (const node of nodes) {
@@ -979,7 +985,7 @@ function renderComboOptions() {
         .slice(0, 6);
     list.innerHTML = '';
     if (query) {
-        list.append(comboButton(`Create "${input.value.trim()}"`, () => {
+        list.append(comboButton(t('comboCreateLabel', [input.value.trim()]), () => {
             if (!pendingComboCapture)
                 return;
             const capture = pendingComboCapture;
@@ -1067,15 +1073,26 @@ function extractImageUrlFromHtml(html) {
         || image?.getAttribute('src')
         || null;
 }
+// audit 2026-12-21 §2.5: this used to treat every non-'sent' outcome the
+// same ("Mở Kira App…"), so a capture KIRA was open for but refused (e.g.
+// missing title) showed the exact message telling the user to do the thing
+// they were already doing. It also wrote `pendingCapture` here on every
+// failure, duplicating background.ts's own queue write for the same event
+// (both fire from the same kira-post-capture message) — that stale slot is
+// what let popup.ts resend an already-queued capture. background.ts already
+// queues an unreachable capture itself; nothing needs staging here.
 async function sendCapture(capture) {
     capture = await resolveBestCapture(capture);
-    if (await postCapture(capture)) {
-        showToast('Saved to KIRA');
+    const response = await sendBridgeMessage({ type: 'kira-post-capture', capture });
+    if (response?.status === 'sent') {
+        showToast(t('toastSaved'));
         return;
     }
-    const pendingCapture = { ...capture, previewUrl: capture.url };
-    await chrome.storage.local.set({ [pendingCaptureKey]: pendingCapture });
-    showToast('Mở Kira App để sử dụng tính năng này');
+    if (response?.status === 'queued') {
+        showToast(t('toastQueued'));
+        return;
+    }
+    showToast(t('toastRejected', [response?.reason || t('toastRejectedUnknownReason')]));
 }
 async function resolveBestCapture(capture) {
     if (capture.kind !== 'image')
@@ -1123,10 +1140,6 @@ async function enlargePinterestUrl(value) {
         window.clearTimeout(timeout);
     }
     return value;
-}
-async function postCapture(capture) {
-    const response = await sendBridgeMessage({ type: 'kira-post-capture', capture });
-    return response?.ok === true;
 }
 // A content script's fetch carries the page's origin, so the desktop app is
 // reached through the service worker rather than directly from the page.

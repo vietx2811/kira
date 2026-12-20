@@ -1,4 +1,5 @@
 import type { KiraBridgeMessage, KiraBridgeResponse, PageImageCandidate, PendingCapture, KiraCapturePayload } from './types'
+import { applyI18n, t } from './i18n'
 
 const pendingCaptureKey = 'pendingCapture'
 
@@ -17,12 +18,17 @@ const formatFilterInput = document.getElementById('format-filter') as HTMLSelect
 const tagsInput = document.getElementById('capture-tags') as HTMLInputElement
 const noteInput = document.getElementById('capture-note') as HTMLInputElement
 const unavailableNode = document.getElementById('app-unavailable') as HTMLElement
+const queueRow = document.getElementById('queue-row') as HTMLElement
+const queueStatusNode = document.getElementById('queue-status') as HTMLElement
+const flushQueueButton = document.getElementById('flush-queue') as HTMLButtonElement
 
 let currentCapture: PendingCapture | null = null
 let imageCandidates: PageImageCandidate[] = []
 let selectedImageUrls = new Set<string>()
 
+applyI18n(document)
 void initializePopup()
+void refreshQueueStatus()
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && document.body.classList.contains('is-kira-unavailable')) {
@@ -51,17 +57,32 @@ copyButton.addEventListener('click', async () => {
 
   const sent = await sendCapturesToKira(captures)
   if (sent === captures.length) {
-    statusNode.textContent = sent === 1 ? 'Sent to KIRA' : `${sent} sent to KIRA`
+    statusNode.textContent = sent === 1 ? t('popupSentOne') : t('popupSentMany', [String(sent)])
     return
   }
 
   try {
     await navigator.clipboard.writeText(captures.map((capture) => JSON.stringify(capture)).join('\n'))
-    statusNode.textContent = 'KIRA unavailable. Copied'
+    statusNode.textContent = t('popupUnavailableCopied')
   } catch {
-    statusNode.textContent = 'KIRA unavailable'
+    statusNode.textContent = t('popupUnavailableOnly')
   }
 })
+
+flushQueueButton.addEventListener('click', async () => {
+  flushQueueButton.disabled = true
+  const response = await sendBridgeMessage({ type: 'kira-flush-queue' })
+  flushQueueButton.disabled = false
+  statusNode.textContent = response?.queueLength === 0 ? t('popupQueueSentAll') : t('popupQueueStillWaiting')
+  await refreshQueueStatus()
+})
+
+async function refreshQueueStatus() {
+  const response = await sendBridgeMessage({ type: 'kira-get-queue-length' })
+  const length = response?.queueLength ?? 0
+  queueRow.hidden = length === 0
+  queueStatusNode.textContent = t('popupQueueStatus', [String(length)])
+}
 
 toggleImagesButton.addEventListener('click', () => {
   const filteredImages = filteredImageCandidates()
@@ -77,8 +98,16 @@ minWidthInput.addEventListener('input', renderImageCandidates)
 minHeightInput.addEventListener('input', renderImageCandidates)
 formatFilterInput.addEventListener('change', renderImageCandidates)
 
+// audit 2026-12-21 §2.5: pendingCapture used to never get cleared here, so
+// re-opening the popup after one failed capture kept showing that same
+// stale image forever, and a second "Send to KIRA" click on it could queue
+// a duplicate. It's a one-shot handoff (set by background.ts's
+// sendOrStageCapture / openDragWindow when a capture needs somewhere to go)
+// — read it once, then clear it, so the NEXT popup open falls back to
+// whatever tab is actually active.
 async function loadCapture() {
   const stored = await chrome.storage.local.get<{ pendingCapture?: PendingCapture }>([pendingCaptureKey])
+  if (stored.pendingCapture) await chrome.storage.local.remove([pendingCaptureKey])
   currentCapture = stored.pendingCapture ?? (await captureActiveTab())
   imageCandidates = await discoverPageImages()
   selectedImageUrls = new Set(currentCapture?.kind === 'image' ? [currentCapture.url] : imageCandidates.slice(0, 3).map((image) => image.url))
@@ -144,17 +173,17 @@ async function captureActiveTab(): Promise<PendingCapture | null> {
 function renderCapture(capture: PendingCapture | null) {
   if (!capture) {
     copyButton.disabled = true
-    titleNode.textContent = 'No active tab'
+    titleNode.textContent = t('popupNoActiveTab')
     sourceNode.textContent = ''
-    statusNode.textContent = 'Open a page first'
+    statusNode.textContent = t('popupOpenPageFirst')
     return
   }
 
-  kindNode.textContent = capture.kind === 'image' ? 'Image' : 'Page'
+  kindNode.textContent = capture.kind === 'image' ? t('popupKindImage') : t('popupKindPage')
   titleNode.textContent = capture.title
   sourceNode.textContent = capture.source
   copyButton.disabled = false
-  statusNode.textContent = 'Ready'
+  statusNode.textContent = t('popupReady')
 
   if (capture.previewUrl) {
     previewNode.hidden = false
@@ -169,7 +198,7 @@ function renderImageCandidates() {
   const filteredImages = filteredImageCandidates()
   imageSection.hidden = imageCandidates.length === 0
   imageGrid.innerHTML = ''
-  toggleImagesButton.textContent = filteredImages.length > 0 && filteredImages.every((image) => selectedImageUrls.has(image.url)) ? 'None' : 'All'
+  toggleImagesButton.textContent = filteredImages.length > 0 && filteredImages.every((image) => selectedImageUrls.has(image.url)) ? t('popupSelectNone') : t('popupSelectAll')
 
   for (const image of filteredImages) {
     const button = document.createElement('button')
@@ -195,8 +224,8 @@ function renderImageCandidates() {
   }
 
   statusNode.textContent = filteredImages.length === imageCandidates.length
-    ? 'Ready'
-    : `${filteredImages.length}/${imageCandidates.length} images after filters`
+    ? t('popupReady')
+    : t('popupImagesAfterFilters', [String(filteredImages.length), String(imageCandidates.length)])
 }
 
 function toClipboardPayload(capture: PendingCapture): KiraCapturePayload {
@@ -223,7 +252,7 @@ function selectedCaptures(): KiraCapturePayload[] {
       kiraCapture: 1 as const,
       kind: 'image' as const,
       url: image.url,
-      title: image.alt || currentCapture?.title || 'Page image',
+      title: image.alt || currentCapture?.title || t('popupPageImageFallbackTitle'),
       source: currentCapture?.source || currentCapture?.url || image.url,
       pageUrl: currentCapture?.url,
       tags,

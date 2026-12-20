@@ -73,10 +73,30 @@ export type KiraBridgeMessage =
   // no DOM there either), so it asks the content script — the only place
   // that knows what's currently hovered — to do the actual capture.
   | { type: 'kira-save-hovered-image' }
+  // audit 2026-12-21 §2.10: lets a popup/drag window show "N waiting to
+  // send" and offer a manual "Send now" without duplicating
+  // flushPendingQueue's own logic.
+  | { type: 'kira-get-queue-length' }
+  | { type: 'kira-flush-queue' }
 
-export type KiraBridgeResponse =
-  | { ok: true; context?: KiraCaptureContext | null }
-  | { ok: false }
+// audit 2026-12-21 §2.5: background.ts used to collapse "app closed" and
+// "app open but refused this payload" into the same `ok: false`, so the
+// content script could only ever show one (wrong, for half of these cases)
+// toast. 'rejected' carries why, straight from the desktop app's own HTTP
+// error body, when it said.
+export type KiraCaptureStatus = 'sent' | 'queued' | 'rejected'
+
+// A flat shape rather than a discriminated union: every call site only ever
+// sets the one or two fields its own message type cares about, and callers
+// only ever read the fields they know to expect for the message they sent —
+// a union here would just make every read site narrow first for no benefit.
+export type KiraBridgeResponse = {
+  ok: boolean
+  context?: KiraCaptureContext | null
+  queueLength?: number
+  status?: KiraCaptureStatus
+  reason?: string
+}
 
 export type KiraCaptureContext = {
   app: 'kira'

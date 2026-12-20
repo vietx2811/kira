@@ -1,4 +1,5 @@
 import type { KiraBridgeMessage, KiraBridgeResponse, PendingCapture, KiraCaptureContext, KiraCapturePayload } from './types'
+import { applyI18n, t } from './i18n'
 
 const pendingCaptureKey = 'pendingCapture'
 
@@ -14,6 +15,7 @@ let pendingCapture: PendingCapture | null = null
 let pendingComboCapture: KiraCapturePayload | null = null
 let currentContext: KiraCaptureContext | null = null
 
+applyI18n(document)
 void init()
 
 async function init() {
@@ -25,12 +27,12 @@ async function init() {
   if (!currentContext) return
   wireDropTarget(document.querySelector('[data-target="undecided"]'), (event) => {
     const capture = captureFromDrop(event) ?? pendingCapture
-    if (!capture) return setStatus('No image found')
+    if (!capture) return setStatus(t('dragWindowNoImageFound'))
     void sendAndClose({ ...capture, captureIntent: 'undecided' })
   })
   wireDropTarget(document.querySelector('[data-target="create"]'), (event) => {
     const capture = captureFromDrop(event) ?? pendingCapture
-    if (!capture) return setStatus('No image found')
+    if (!capture) return setStatus(t('dragWindowNoImageFound'))
     pendingComboCapture = { ...capture, captureIntent: 'create-or-select' }
     combo.hidden = false
     renderComboOptions()
@@ -66,11 +68,11 @@ async function sendBridgeMessage(message: KiraBridgeMessage): Promise<KiraBridge
 }
 
 function renderContext() {
-  fileTitle.textContent = currentContext?.fileTitle || 'Open KIRA to target nodes'
+  fileTitle.textContent = currentContext?.fileTitle || t('dragWindowOpenKiraForNodes')
   nodeList.innerHTML = ''
   const nodes = Array.isArray(currentContext?.nodes) ? currentContext.nodes.slice(0, 24) : []
   if (nodes.length === 0) {
-    nodeList.innerHTML = '<div class="node-card"><strong>No nodes from KIRA yet</strong><span>Drop left to keep undecided.</span></div>'
+    nodeList.innerHTML = `<div class="node-card"><strong>${escapeHtml(t('dragWindowNoNodesTitle'))}</strong><span>${escapeHtml(t('dragWindowNoNodesHint'))}</span></div>`
     return
   }
 
@@ -80,7 +82,7 @@ function renderContext() {
     card.innerHTML = `${node.thumb ? `<img src="${escapeHtml(node.thumb)}" alt="" />` : ''}<span>${escapeHtml(node.kind)}</span><strong>${escapeHtml(node.title)}</strong>${node.subtitle ? `<span>${escapeHtml(node.subtitle)}</span>` : ''}`
     wireDropTarget(card, (event) => {
       const capture = captureFromDrop(event) ?? pendingCapture
-      if (!capture) return setStatus('No image found')
+      if (!capture) return setStatus(t('dragWindowNoImageFound'))
       void sendAndClose({ ...capture, targetNode: { kind: node.kind, id: node.id }, captureIntent: 'target-node' })
     })
     nodeList.append(card)
@@ -95,7 +97,7 @@ function renderComboOptions() {
   comboList.innerHTML = ''
 
   if (query) {
-    comboList.append(comboButton(`Create "${comboInput.value.trim()}"`, () => {
+    comboList.append(comboButton(t('comboCreateLabel', [comboInput.value.trim()]), () => {
       if (!pendingComboCapture) return
       void sendAndClose({ ...pendingComboCapture, createIdeaTitle: comboInput.value.trim(), captureIntent: 'create-or-select' })
     }))
@@ -180,10 +182,14 @@ function toCaptureUrl(value: string, base?: string) {
 }
 
 async function sendAndClose(capture: KiraCapturePayload) {
-  setStatus('Sending to KIRA')
+  setStatus(t('dragWindowSending'))
   const response = await sendBridgeMessage({ type: 'kira-post-capture', capture })
   if (!response?.ok) {
-    setStatus('KIRA unavailable')
+    setStatus(
+      response?.status === 'rejected'
+        ? t('toastRejected', [response.reason || t('toastRejectedUnknownReason')])
+        : t('popupUnavailableOnly'),
+    )
     return
   }
   await chrome.storage.local.remove([pendingCaptureKey])

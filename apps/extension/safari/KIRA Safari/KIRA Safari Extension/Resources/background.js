@@ -1,8 +1,26 @@
+import { t } from './i18n';
 const pendingCaptureKey = 'pendingCapture';
 const captureEndpoint = 'http://127.0.0.1:47653/capture';
 const contextEndpoint = 'http://127.0.0.1:47653/context';
 const connectionEndpoint = 'http://127.0.0.1:47653/connection';
+const pingEndpoint = 'http://127.0.0.1:47653/ping';
 const dragWindowPath = 'drag-window.html';
+// audit 2026-12-21 §1: a liveness signal for the desktop app's Settings UI
+// (not yet consumed anywhere in this extension — the endpoint itself is
+// Backend's parallel work). Most of the time KIRA is closed, so a failed
+// fetch here is the expected case, not an error: never logged, never
+// retried outside the three call sites below.
+async function pingApp() {
+    try {
+        await fetch(pingEndpoint);
+    }
+    catch {
+        // KIRA isn't running. Expected; nothing to report or retry here.
+    }
+}
+chrome.runtime.onStartup.addListener(() => {
+    void pingApp();
+});
 let dragWindowId = null;
 let dragWindowOpening = false;
 // research 2026-11-09 §5#3: captures that fail because the app is closed
@@ -36,8 +54,10 @@ async function enqueuePendingCapture(capture) {
     await scheduleRetry();
 }
 chrome.alarms.onAlarm.addListener((alarm) => {
-    if (alarm.name === retryAlarmName)
-        void flushPendingQueue();
+    if (alarm.name !== retryAlarmName)
+        return;
+    void pingApp();
+    void flushPendingQueue();
 });
 async function flushPendingQueue() {
     const queue = await readQueue();
@@ -53,8 +73,8 @@ async function flushPendingQueue() {
         return;
     let stoppedAt = queue.length;
     for (let index = 0; index < queue.length; index += 1) {
-        const result = await postCaptureResult(queue[index].capture);
-        if (result === 'unreachable') {
+        const outcome = await postCaptureResult(queue[index].capture);
+        if (outcome.result === 'unreachable') {
             // The app went away again mid-flush — stop, keep this one and
             // everything after it, and let the next alarm tick pick up from here.
             stoppedAt = index;
@@ -81,14 +101,15 @@ void (async () => {
     }
 })();
 chrome.runtime.onInstalled.addListener(() => {
+    void pingApp();
     chrome.contextMenus.create({
         id: 'kira-copy-image',
-        title: 'Capture Image to KIRA',
+        title: t('contextMenuCaptureImage'),
         contexts: ['image'],
     });
     chrome.contextMenus.create({
         id: 'kira-copy-page',
-        title: 'Capture Page to KIRA',
+        title: t('contextMenuCapturePage'),
         contexts: ['page'],
     });
 });
@@ -114,7 +135,7 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
         if (tab?.id !== undefined) {
             void chrome.tabs.sendMessage(tab.id, {
                 type: 'kira-show-toast',
-                message: "Can't capture this image yet, it's embedded in the page.",
+                message: t('toastEmbeddedImage'),
             });
         }
         return;
@@ -129,12 +150,12 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
             pageUrl: tabUrl,
             previewUrl: info.srcUrl,
             capturedAt: new Date().toISOString(),
-        });
+        }, tab?.id);
         return;
     }
     void buildPageCapture(tab).then((capture) => {
         if (capture)
-            void sendOrStageCapture(capture);
+            void sendOrStageCapture(capture, tab?.id);
     });
 });
 // research 2026-11-09 §5#5: fires from the OS/browser, not a page, so it only
@@ -144,7 +165,7 @@ chrome.commands.onCommand.addListener((command, tab) => {
     if (command === 'save-page') {
         void buildPageCapture(tab).then((capture) => {
             if (capture)
-                void sendOrStageCapture(capture);
+                void sendOrStageCapture(capture, tab?.id);
         });
         return;
     }
@@ -203,10 +224,17 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         return;
     if (message.type === 'kira-post-capture') {
         const capture = message.capture;
-        void postCaptureResult(capture).then((result) => {
-            if (result === 'unreachable')
-                void enqueuePendingCapture(capture);
-            sendResponse({ ok: result === 'sent' });
+        void postCaptureResult(capture).then(async (outcome) => {
+            if (outcome.result === 'unreachable') {
+                await enqueuePendingCapture(capture);
+                sendResponse({ ok: false, status: 'queued' });
+                return;
+            }
+            sendResponse({
+                ok: outcome.result === 'sent',
+                status: outcome.result,
+                reason: outcome.result === 'rejected' ? outcome.reason : undefined,
+            });
         });
         return true;
     }
@@ -216,6 +244,16 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     }
     if (message.type === 'kira-get-context') {
         void fetchCaptureContext().then((context) => sendResponse({ ok: context !== null, context }));
+        return true;
+    }
+    if (message.type === 'kira-get-queue-length') {
+        void readQueue().then((queue) => sendResponse({ ok: true, queueLength: queue.length }));
+        return true;
+    }
+    if (message.type === 'kira-flush-queue') {
+        void flushPendingQueue()
+            .then(readQueue)
+            .then((queue) => sendResponse({ ok: true, queueLength: queue.length }));
         return true;
     }
     // background.ts only ever sends these two (to a tab's content script) —
@@ -245,14 +283,32 @@ chrome.windows.onRemoved.addListener((windowId) => {
     if (windowId === dragWindowId)
         dragWindowId = null;
 });
-async function sendOrStageCapture(capture) {
-    const result = await postCaptureResult(capture);
-    if (result === 'sent')
+// audit 2026-12-21 §2.5: this used to stage `capture` into the single
+// pendingCapture slot and openPopup() on EVERY failure, rejected included —
+// so a permanently-invalid capture (rejected, never retried) still reopened
+// the popup with it, and if the app later came back online the queue would
+// also flush it, which combined with the popup's own stale read could send
+// the same capture twice. Only 'unreachable' stages anything now; 'rejected'
+// just tells the user why, via the tab that triggered the capture.
+async function sendOrStageCapture(capture, tabId) {
+    const outcome = await postCaptureResult(capture);
+    if (outcome.result === 'sent')
         return;
-    if (result === 'unreachable')
+    if (outcome.result === 'unreachable') {
         await enqueuePendingCapture(capture);
-    await chrome.storage.local.set({ [pendingCaptureKey]: capture });
-    await chrome.action?.openPopup?.();
+        await chrome.storage.local.set({ [pendingCaptureKey]: capture });
+        await chrome.action?.openPopup?.();
+        if (tabId !== undefined) {
+            void chrome.tabs.sendMessage(tabId, { type: 'kira-show-toast', message: t('toastQueued') });
+        }
+        return;
+    }
+    if (tabId !== undefined) {
+        void chrome.tabs.sendMessage(tabId, {
+            type: 'kira-show-toast',
+            message: t('toastRejected', [outcome.reason || t('toastRejectedUnknownReason')]),
+        });
+    }
 }
 async function openDragWindow(capture) {
     if (dragWindowOpening)
@@ -293,6 +349,10 @@ function isBridgeMessage(message) {
     const candidate = message;
     if (candidate.type === 'kira-get-context')
         return true;
+    if (candidate.type === 'kira-get-queue-length')
+        return true;
+    if (candidate.type === 'kira-flush-queue')
+        return true;
     if (candidate.type === 'kira-post-connection') {
         return candidate.connection?.service === 'pinterest' && typeof candidate.connection.loggedIn === 'boolean';
     }
@@ -321,7 +381,11 @@ async function postConnectionResult(connection) {
     }
 }
 // Distinguishes "the app is closed" (queue it, retry later) from "the app
-// is open and refused this payload" (it always will — don't queue it).
+// is open and refused this payload" (it always will — don't queue it). The
+// desktop app's own 400 body is `{"ok":false,"error":"<reason>"}`
+// (lib.rs's validate_capture_payload) — read it back so the user sees why,
+// instead of the generic "open KIRA" message a rejection used to share with
+// "KIRA is closed" (audit 2026-12-21 §2.5).
 async function postCaptureResult(capture) {
     try {
         const response = await fetch(captureEndpoint, {
@@ -329,10 +393,20 @@ async function postCaptureResult(capture) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(capture),
         });
-        return response.ok ? 'sent' : 'rejected';
+        if (response.ok)
+            return { result: 'sent' };
+        return { result: 'rejected', reason: await readCaptureErrorReason(response) };
     }
     catch {
-        return 'unreachable';
+        return { result: 'unreachable' };
     }
 }
-export {};
+async function readCaptureErrorReason(response) {
+    try {
+        const body = (await response.json());
+        return typeof body.error === 'string' ? body.error : undefined;
+    }
+    catch {
+        return undefined;
+    }
+}
