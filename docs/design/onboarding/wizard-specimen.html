@@ -115,7 +115,10 @@
   .badge {
     font-size: var(--text-mini); font-weight: var(--weight-label); text-transform: uppercase; letter-spacing: 0.02em;
     padding: 3px 7px; border-radius: 999px; display: inline-flex; align-items: center; gap: 4px;
+    white-space: nowrap; flex-shrink: 0;
   }
+  .state-row { flex-wrap: nowrap; }
+  .state-row .state-text { min-width: 0; }
   .badge-ok { background: var(--success-bg); color: var(--success-text); border: 1px solid var(--success-edge); }
   .badge-checking { background: var(--surface-2); color: var(--text-soft); border: 1px solid var(--border-soft); }
   .badge-error { background: rgb(217 135 121 / 0.12); color: var(--control-danger-text); border: 1px solid var(--control-danger-edge); }
@@ -219,13 +222,13 @@
       <!-- Bước 3: Extension -->
       <section class="step" data-step="2">
         <h2>Extension trình duyệt</h2>
-        <p class="hint">Cài để kéo ảnh từ Chrome hoặc Safari thẳng vào board.</p>
+        <p class="hint">Cài để kéo ảnh từ Chrome hoặc Safari thẳng vào board. "Đã kết nối" nghĩa là KIRA vừa thấy extension nói chuyện qua cổng 47653, không chỉ là đã cài trên đĩa.</p>
         <div class="state-row">
           <div class="state-text">
             <strong>Chrome / Chromium</strong>
-            <span id="ext-detail">Đã cài. Mở một tab và dùng thử một lần để xác nhận nó nói chuyện được với KIRA.</span>
+            <span id="ext-detail">Đang hoạt động, thấy lần cuối 2 phút trước.</span>
           </div>
-          <span class="badge badge-ok" id="ext-badge"><span class="badge-dot"></span>Đã cài</span>
+          <span class="badge badge-ok" id="ext-badge"><span class="badge-dot"></span>Đang hoạt động</span>
         </div>
         <details class="extension-steps">
           <summary>Các bước cài</summary>
@@ -234,6 +237,8 @@
             <li>Mở chrome://extensions</li>
             <li>Bật Developer mode</li>
             <li>Load unpacked</li>
+            <li>Trong hộp thoại chọn thư mục, bấm <strong>Cmd+Shift+G</strong> rồi dán đường dẫn</li>
+            <li>Ghim icon extension lên thanh công cụ</li>
           </ol>
         </details>
         <div class="preview-toggle">
@@ -241,6 +246,21 @@
           <button onclick="setExtState('checking', this)">đang kiểm</button>
           <button class="is-active" onclick="setExtState('ok', this)">ok</button>
           <button onclick="setExtState('error', this)">lỗi</button>
+        </div>
+        <div class="state-row">
+          <div class="state-text">
+            <strong>Thử chụp một ảnh mẫu</strong>
+            <span>Xác nhận round-trip đầy đủ, đặc biệt cần cho Safari.</span>
+          </div>
+          <button class="btn btn-secondary">Thử chụp</button>
+        </div>
+        <p class="hint" style="margin-top:-6px;">Rê chuột vào ảnh rồi bấm <strong>Alt+Shift+K</strong>, hoặc <strong>Alt+Shift+P</strong> để lưu cả trang.</p>
+        <div class="state-row">
+          <div class="state-text">
+            <strong>Safari</strong>
+            <span>Đã đăng ký, chưa hoạt động. Vào Safari &gt; Cài đặt &gt; Tiện ích mở rộng, bật KIRA, rồi cho phép trên mọi trang web.</span>
+          </div>
+          <span class="badge badge-checking"><span class="badge-dot"></span>Đã đăng ký</span>
         </div>
         <div class="state-row">
           <div class="state-text">
@@ -364,11 +384,11 @@
     var badge = document.getElementById('ext-badge');
     var detail = document.getElementById('ext-detail');
     if (state === 'checking') {
-      badge.className = 'badge badge-checking'; badge.innerHTML = '<span class="badge-dot"></span>Đang kiểm';
-      detail.textContent = 'Đang dò lại trạng thái cài đặt…';
+      badge.className = 'badge badge-checking'; badge.innerHTML = '<span class="badge-dot"></span>Đang chờ xác nhận';
+      detail.textContent = 'Đã cài. Đang chờ lần xác nhận đầu tiên qua cổng 47653…';
     } else if (state === 'ok') {
-      badge.className = 'badge badge-ok'; badge.innerHTML = '<span class="badge-dot"></span>Đã cài';
-      detail.textContent = 'Đã cài. Mở một tab và dùng thử một lần để xác nhận nó nói chuyện được với KIRA.';
+      badge.className = 'badge badge-ok'; badge.innerHTML = '<span class="badge-dot"></span>Đang hoạt động';
+      detail.textContent = 'Đang hoạt động, thấy lần cuối 2 phút trước.';
     } else {
       badge.className = 'badge badge-error'; badge.innerHTML = '<span class="badge-dot"></span>Chưa cài';
       detail.textContent = 'Không tìm thấy extension đã cài ở đường dẫn mặc định.';

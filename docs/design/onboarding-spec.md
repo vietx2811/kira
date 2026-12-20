@@ -2,7 +2,9 @@
 
 Status: đặc tả, chưa code. Viết theo brief Orchestrator ("app cần có onboarding giúp người dùng
 setup mọi thứ từ extension cho đến AI connect một cách thuận lợi"), để Worker/UI-UX triển khai sau.
-Mockup kèm theo ở `docs/design/onboarding/` (xem §7).
+Mockup kèm theo ở `docs/design/onboarding/` (xem §7). Bước 3 (§4.3) đã cập nhật theo
+`docs/research/2026-12-21-audit-extension.md` (QA Extension) và hai task song song
+`backend/extension-presence`/`worker/extension-fixes` — xem đầu §4.3 và §5.2.
 
 ## 1. Hiện trạng và vấn đề
 
@@ -186,37 +188,83 @@ Terminal), hoặc API key (OpenAI/Anthropic/một provider OpenAI-compatible kh�
 
 ### 4.3 Bước 3 — Extension
 
-**Mục tiêu:** cài, bật Chrome và/hoặc Safari, xác nhận extension thực sự nói chuyện được với app.
+**Cập nhật sau audit `docs/research/2026-12-21-audit-extension.md`** (Orchestrator giao QA
+Extension, dùng làm đầu vào cho đúng bước này — xem mục 1 "hành trình người dùng mới" và mục 4
+"danh sách điều onboarding cần kiểm hộ" của báo cáo đó). Hai task đã giao song song, bước này đặc
+tả theo đúng mặt bằng sau khi chúng xong, không theo hiện trạng `d4b7cc0`:
 
-**Trạng thái thật, tái dùng nguyên lệnh Settings đã dùng
-(`SettingsCaptureTab.tsx`):**
+- **Backend** (`backend/extension-presence`): sửa P0 phát hiện Chrome (đọc `Secure Preferences`
+  thay vì chỉ `Preferences`, khớp `location == 4`, trạng thái tắt theo `disable_reasons`), thêm
+  cờ `stale_path` (entry nạp từ đường dẫn bản cũ, cần "khởi động lại Chrome hoặc bấm Reload"),
+  thêm `GET /ping` + command `get_extension_presence` → `{lastSeenAtMs, browser}` + event
+  `kira:extension-seen`, sửa `open_extension_install_target` mở đúng `chrome://extensions`, đổi
+  `status.detail` từ chuỗi tiếng Anh cứng sang **mã trạng thái** để frontend tự dịch (trước đó
+  spec này gọi nhầm là "đã là câu người đọc được từ Rust" — không còn đúng sau task này).
+- **Worker** (`worker/extension-fixes`): extension tự gọi `/ping` khi service worker khởi động,
+  tách ba kết quả `sent`/`queued`/`rejected` cho toast capture, đồng bộ ngôn ngữ thông báo extension
+  theo ngôn ngữ app.
 
-- `get_extension_install_status` → lệnh Tauri cùng tên, trả `ExtensionInstallStatus { chrome,
-  safari: ExtensionTargetStatus }`, mỗi target có `{installed, disabled, available, detail,
-  installPath}` (`kira/ai/aiProviderDomain.ts:79-89`). **Đây là kiểm trên đĩa** (file extension có
-  nằm đúng chỗ, có bật trong `Preferences`/registry hay không) — **không phải** bằng chứng
-  extension đang chạy và nói chuyện được với app.
-- Nút làm mới: `refreshExtensionInstallStatus()` → gọi lại lệnh trên.
-- Cài: `onExtensionAction(target.installActionId)`, mở trang cài/trang extension của trình
-  duyệt; copy đường dẫn: `onCopyChromeDistPath()`.
+**Mục tiêu:** cài, bật Chrome và/hoặc Safari, xác nhận **extension thực sự nói chuyện được với
+app** (không chỉ "nằm trong profile trình duyệt").
 
-**Khoảng trống với đúng điều brief yêu cầu ("xác nhận extension đã nói chuyện được với app qua
-cổng 47653, last seen"):** hiện **không có** tín hiệu sống chung cho mọi extension. Tín hiệu
-"last seen" duy nhất đang có là của riêng Pinterest (`kira:connection` event, chỉ gửi khi
-`service: 'pinterest'`, xem §5) — không phải bằng chứng "extension đang chạy", chỉ là bằng chứng
-"extension vừa kiểm tra login Pinterest". Việc cần thêm backend nằm ở §5.
+**"Đã kết nối" định nghĩa lại:** không còn là `installed && !disabled` (chỉ chứng minh file nằm
+đúng chỗ, đúng như audit 2.1/2.4 chỉ ra — một entry có thể nằm trong profile mà service worker
+chết, hoặc cổng 47653 bị tiến trình khác chiếm). Bước này coi "đã kết nối" là có
+`get_extension_presence` trả `lastSeenAtMs` gần đây (ngưỡng đề xuất: trong 5 phút, đủ cho một lần
+mở tab bất kỳ sau khi cài vì extension tự ping lúc khởi động) **và** `browser` khớp target đang
+xét. `installed` (đĩa) vẫn hiển thị, nhưng chỉ là bước trung gian "đã cài, đang chờ xác nhận",
+không phải đích.
+
+**Trạng thái thật:**
+
+- `get_extension_install_status` (đã sửa P0/P1): `ExtensionInstallStatus { chrome, safari:
+  ExtensionTargetStatus }`, `ExtensionTargetStatus` có thêm `stalePath: boolean` ngoài
+  `{installed, disabled, available, detail, installPath}`. `detail` giờ là mã trạng thái
+  (`'not_detected' | 'detected' | 'disabled' | ...`, tên chính xác theo PR của Backend, cần đồng
+  bộ khi họ xong), dịch qua bảng `t('extension.status.<code>')` thay vì hiển thị thẳng.
+- `get_extension_presence(target)` → `{lastSeenAtMs: number | null, browser: 'chrome' | 'safari'
+  | null}`, cùng event sống `kira:extension-seen` để cập nhật badge không cần người dùng bấm làm
+  mới (giống cách `kira:connection` đã làm cho Pinterest).
+- Safari cụ thể có **ba mức**, không phải hai: "Đã đăng ký" (`pluginkit`, tức `installed` hiện
+  tại) → "Đã bật" (người dùng tự bật ở Safari > Cài đặt > Tiện ích mở rộng, app không có cách
+  kiểm trực tiếp trạng thái bật/tắt) → "Đang hoạt động" (`lastSeenAtMs` gần đây với `browser ===
+  'safari'`). Vì app không kiểm được mức giữa, hiển thị chỉ hai mốc: "Đã đăng ký" (badge xám) và
+  "Đang hoạt động" (badge xanh, chỉ khi có presence), bỏ qua mốc giữa trong UI nhưng nhắc bằng
+  copy (xem dưới).
+- Nút "Thử chụp một ảnh mẫu" (mới, theo đề xuất audit 2.4(c)): app mở một trang mẫu dựng sẵn
+  (asset tĩnh đi kèm app, không phải URL ngoài) và chờ một `capture` tới qua cổng 47653 trong một
+  khoảng timeout ngắn (ví dụ 20 giây). Đây là phép thử round-trip đầy đủ nhất hiện có (hơn cả
+  presence ping, vì chứng minh cả quyền trang web lẫn đường capture), đặc biệt quan trọng cho
+  Safari (bước duy nhất phát hiện được "đã cấp quyền trên mọi trang web" chưa, vì app không đọc
+  được quyền extension của Safari trực tiếp).
 
 **Trạng thái UI (3 trạng thái):**
 
 | Trạng thái | Khi nào | Hiển thị |
 |---|---|---|
-| Đang kiểm | Đang gọi `refreshExtensionInstallStatus` | Spinner trên nút làm mới |
-| OK | `installed && !disabled` **và** có bằng chứng sống (xem §5; tạm thời cho tới khi có handshake: chỉ `installed && !disabled`, ghi rõ trong UI là "đã cài" chứ không khẳng định "đang chạy") | Badge xanh "Đã cài" + (khi có handshake) "Thấy lần cuối {thời gian}" |
-| Lỗi, kèm cách sửa | Chưa cài, hoặc cài rồi mà bị tắt (`disabled`) | `status.detail` (đã là câu người đọc được từ Rust) + nút cài / nút mở trang extension để bật lại |
+| Đang kiểm | Sau khi cài, đang chờ `kira:extension-seen` đầu tiên, hoặc đang chờ kết quả "Thử chụp" | Badge xám "Đang chờ xác nhận", spinner trên nút "Thử chụp" nếu đang bấm |
+| OK | `get_extension_presence` có `lastSeenAtMs` trong ngưỡng, khớp `browser` | Badge xanh "Đang hoạt động" + "Thấy lần cuối {thời gian}" |
+| Lỗi, kèm cách sửa | Chưa cài (`detail` dịch từ mã trạng thái); đã cài nhưng chưa thấy presence sau một thời gian dài; Safari đã đăng ký nhưng "Thử chụp" timeout (dấu hiệu rõ nhất của thiếu quyền trang web) | Với Chrome: hướng dẫn cài đầy đủ (xem dưới). Với Safari không thấy presence: gợi ý cụ thể "mở Safari > Cài đặt > Tiện ích mở rộng, bật KIRA, rồi vào trang Cho phép trang web, chọn Luôn cho phép trên mọi trang web" |
 
-Pinterest xuất hiện trong bước này như một mục phụ, không phải mục bắt buộc: dùng nguyên
-`pinterestConnectionStatus`/`onOpenPinterestLogin` đã có, badge + "Thấy lần cuối" y hệt
-`SettingsCaptureTab.tsx:54-77`.
+**Hướng dẫn cài Chrome, đủ bước (audit mục 1 liệt kê thiếu, bước 8/9/10 cũ không nói rõ):**
+sao chép đường dẫn → mở `chrome://extensions` (nút đã sửa, nếu vẫn lỗi hiện thông báo thật thay
+vì im lặng) → bật Developer mode → Load unpacked → **trong hộp thoại chọn thư mục, bấm
+Cmd+Shift+G rồi dán đường dẫn** (bước hay bị bỏ sót vì thư mục đích là thư mục ẩn,
+`~/Library/Application Support/...`) → Chọn → **ghim icon extension lên thanh công cụ Chrome**
+(bước cuối audit liệt kê còn thiếu) → quay lại KIRA, bấm "Thử chụp một ảnh mẫu" để xác nhận thay
+vì chỉ tin huy hiệu "Đã cài".
+
+**Phím tắt cần nêu ngay trong bước này** (audit: hiện không có chỗ nào trong app nói, chỉ nằm
+trong code comment): nêu cách dùng chính là nút hover khi rê chuột vào ảnh, Alt+chuột phải, và
+hai phím tắt **Alt+Shift+K** (lưu ảnh đang trỏ chuột) / **Alt+Shift+P** (lưu cả trang) — không chỉ
+mô tả "kéo ảnh vào node" như copy cũ (`main.tsx:1584`, đã lạc hậu so với cách dùng hiện tại).
+
+Pinterest xuất hiện trong bước này như một mục phụ, **đặt sau** phần Extension (khác thứ tự hiện
+tại của `SettingsCaptureTab.tsx`, nơi Pinterest đứng trước — audit 2.7 chỉ ra đây là thứ tự sai vì
+Pinterest phụ thuộc dữ liệu từ extension; nên sửa luôn thứ tự ở Settings khi làm, không chỉ ở
+wizard, để hai nơi nhất quán). Dùng nguyên `pinterestConnectionStatus`/`onOpenPinterestLogin`,
+badge + "Thấy lần cuối" y hệt `SettingsCaptureTab.tsx:54-77`. Không chặn bước này vì Pinterest:
+badge "Chưa rõ" là trạng thái bình thường cho người không dùng Pinterest.
 
 **Copy mới:**
 
@@ -224,11 +272,20 @@ Pinterest xuất hiện trong bước này như một mục phụ, không phải
 |---|---|---|
 | `onboarding.step.extension.title` | Browser extension | Extension trình duyệt |
 | `onboarding.step.extension.hint` | Install it to pull images from Chrome or Safari straight onto your board. | Cài để kéo ảnh từ Chrome hoặc Safari thẳng vào board. |
-| `onboarding.step.extension.live.unknown` | Installed. Open a tab and use it once to confirm it is talking to KIRA. | Đã cài. Mở một tab và dùng thử một lần để xác nhận nó nói chuyện được với KIRA. |
+| `onboarding.step.extension.active` | Active, last seen {time} | Đang hoạt động, thấy lần cuối {time} |
+| `onboarding.step.extension.waiting` | Installed. Waiting for the first confirmation. | Đã cài. Đang chờ xác nhận lần đầu. |
+| `onboarding.step.extension.tryCapture` | Try a sample capture | Thử chụp một ảnh mẫu |
+| `onboarding.step.extension.tryCapture.failed` | No capture arrived. On Safari, check the website permission below. | Chưa thấy ảnh nào tới. Trên Safari, kiểm quyền trang web bên dưới. |
+| `onboarding.step.extension.chrome.pasteShortcut` | In the folder picker, press Cmd+Shift+G and paste the path | Trong hộp thoại chọn thư mục, bấm Cmd+Shift+G rồi dán đường dẫn |
+| `onboarding.step.extension.chrome.pinIcon` | Pin the extension icon to your toolbar | Ghim icon extension lên thanh công cụ |
+| `onboarding.step.extension.shortcuts` | Hover an image and press Alt+Shift+K, or Alt+Shift+P to save the whole page | Rê chuột vào ảnh rồi bấm Alt+Shift+K, hoặc Alt+Shift+P để lưu cả trang |
+| `onboarding.step.extension.safari.registered` | Registered, not yet active | Đã đăng ký, chưa hoạt động |
+| `onboarding.step.extension.safari.allowAllSites` | In Safari > Settings > Extensions, turn KIRA on, then allow it on every website | Trong Safari > Cài đặt > Tiện ích mở rộng, bật KIRA, rồi cho phép trên mọi trang web |
 
 **Component kit:** tái dùng gần nguyên khối JSX của `SettingsCaptureTab.tsx` (Badge, Button,
 Tooltip, `<details>` cho các bước cài Chrome) — đề xuất tách phần render một target extension
-thành component dùng chung giữa Settings và wizard thay vì copy JSX (xem §6 việc cần làm).
+thành component dùng chung giữa Settings và wizard thay vì copy JSX (xem §6 việc cần làm). Thêm
+mới so với bản Settings hiện tại: nút "Thử chụp một ảnh mẫu" (`Button` + `Badge` trạng thái chờ).
 
 ### 4.4 Bước 4 — MCP (tuỳ chọn)
 
@@ -296,7 +353,7 @@ dưới ô nhập prompt, kèm nút quay lại bước 2 nếu lỗi là "chưa 
 **Component kit:** `Button` (hai lựa chọn), `TextArea` hoặc `Input` (prompt AI, mẫu theo ô nhập
 prompt "zero state" đã có).
 
-## 5. Backend: đã có và cần thêm
+## 5. Backend: đã có, đang làm, và còn thiếu
 
 ### 5.1 Đã có (grep `lib.rs`, không cần đụng)
 
@@ -305,30 +362,32 @@ prompt "zero state" đã có).
 | `test_ai_provider` | 2 |
 | `codex_login` / `codex_cancel_login` / `codex_logout`, sự kiện `codex://login` | 2 |
 | `claude_code_open_login_terminal` | 2 |
-| `get_extension_install_status` / `open_extension_install_target` / `sync_chrome_extension_dist_command` | 3 |
-| `kira:connection` event (chỉ `service: "pinterest"`, `lib.rs:4877-4889`, `validate_connection_payload` `lib.rs:5041`) | 3 (mục phụ Pinterest) |
 | MCP server start/stop/copy-config (đứng sau `SettingsMcpSection`, đã merge trong task MCP Settings trước) | 4 |
 | Lưu/đọc `~/.creative-os/user.json` (qua `personaStore.ts`) | 1 |
 
-### 5.2 Cần thêm
+### 5.2 Đang làm (song song với đặc tả này, xem đầu §4.3)
 
-**"Extension handshake" — tín hiệu sống chung cho mọi extension, không chỉ Pinterest.**
-`origin_is_allowed` (`lib.rs:4953-4960`) đã chấp nhận origin `chrome-extension://` và
-`safari-web-extension://` trên cổng 47653 — hạ tầng auth/CORS đã có, chỉ thiếu route. Đề xuất:
+Hai task Orchestrator đã giao sau audit extension, bước 3 ở §4.3 đặc tả theo kết quả của chúng,
+**không theo hiện trạng `d4b7cc0`**:
 
-- Route mới trên cùng server 47653 (không mở port mới, đúng tinh thần "chỉ một cửa cho extension"
-  mà `docs/design/mcp-server-contract.md` §2 đặt ra cho use case khác): extension gửi một ping nhẹ
-  khi load (`POST` tới path mới, ví dụ `/handshake`, body `{"extensionId":"chrome"|"safari"}`),
-  validate theo đúng khuôn `validate_connection_payload` đang làm cho Pinterest (enum đóng, từ
-  chối field lạ).
-- Backend emit event mới (ví dụ `kira:extension-handshake`) với `{target, at}`, lưu vào state
-  tương tự `CaptureContextState`/kho Pinterest hiện tại, đọc được từ frontend bằng một lệnh mới
-  hoặc gộp vào `get_extension_install_status` (thêm field `lastHandshakeAt: string | null` vào
-  `ExtensionTargetStatus`).
-- Phía extension (`apps/extension/`) cần gọi route này khi background script khởi động — việc
-  này ngoài phạm vi spec này (không sửa code app/extension), chỉ nêu yêu cầu.
+| Việc | Nhánh | Thay cho |
+|---|---|---|
+| Sửa phát hiện Chrome (đọc `Secure Preferences`, `stale_path`), `GET /ping` + `get_extension_presence` → `{lastSeenAtMs, browser}` + event `kira:extension-seen`, mở đúng `chrome://extensions`, `status.detail` thành mã trạng thái | `backend/extension-presence` | Thay hẳn đề xuất `/handshake`+`lastHandshakeAt` ở bản spec trước — đây là tên lệnh/event thật đang được code, dùng tên này khi triển khai wizard |
+| Extension tự ping khi khởi động, tách `sent`/`queued`/`rejected` cho toast, đồng bộ ngôn ngữ thông báo | `worker/extension-fixes` | — |
+| `get_extension_install_status` / `open_extension_install_target` / `sync_chrome_extension_dist_command` (đã có từ trước, không đổi chữ ký ngoài field mới) | hiện có | 3 |
+| `kira:connection` event (chỉ `service: "pinterest"`, `lib.rs:4877-4889`) | hiện có | 3 (mục phụ Pinterest) |
 
-**Không cần thêm gì khác:** 4 bước còn lại dùng nguyên lệnh đã có, không thiếu API nào.
+**Người triển khai wizard cần đồng bộ lại §4.3 với PR thật của hai nhánh trên** (tên field,
+ngưỡng thời gian "gần đây" cho `lastSeenAtMs`, danh sách mã trạng thái của `status.detail`) trước
+khi code — spec này viết theo mô tả nhiệm vụ của Orchestrator, chưa đọc diff thật của hai nhánh đó
+(ngoài phạm vi phiên làm việc này, hai task đang chạy song song, chưa có PR để đọc).
+
+**Việc thêm "Thử chụp một ảnh mẫu" (§4.3) chưa nằm trong hai task trên — cần giao riêng:** cần
+một trang mẫu tĩnh đi kèm app (asset, không phải URL ngoài) và một cách app chờ capture tới trong
+một khoảng timeout ngắn rồi báo kết quả, tận dụng route `/capture` đã có (không cần route mới
+riêng cho việc này, chỉ cần frontend biết chờ và timeout).
+
+**Không còn gì khác thiếu:** bước 1, 2, 4, 5 dùng nguyên lệnh đã có, không thiếu API nào.
 
 ## 6. Việc code sẽ cần làm (ngoài phạm vi đặc tả này, ghi lại để Worker/UI-UX nhận việc)
 
@@ -339,7 +398,12 @@ prompt "zero state" đã có).
 - Đổi copy nút "Đặt lại onboarding" → "Khởi động lại onboarding" (`settings.advanced.resetOnboarding`)
   nếu chốt hành vi mới ở §3.3 không tự mở Settings dialog phía sau nữa.
 - Viết `OnboardingStateV2` + hàm di trú từ v1 (`main.tsx`, khu vực quanh dòng 20507).
-- Route `/handshake` + field `lastHandshakeAt` (xem §5.2), cần người làm backend (`lib.rs`) nhận.
+- Đồng bộ §4.3/§5.2 với PR thật của `backend/extension-presence` và `worker/extension-fixes` khi
+  hai nhánh đó xong (tên field, ngưỡng "gần đây" của `lastSeenAtMs`, danh sách mã trạng thái).
+- Trang mẫu + cơ chế chờ/timeout cho nút "Thử chụp một ảnh mẫu" (§4.3, §5.2) — chưa nằm trong hai
+  task đang chạy, cần giao riêng.
+- Đổi thứ tự Pinterest/Extension trong `SettingsCaptureTab.tsx` (đặt Extension trước, theo audit
+  2.7) để khớp thứ tự wizard chọn ở §4.3, tránh hai nơi lệch nhau.
 
 ## 7. Mockup
 
