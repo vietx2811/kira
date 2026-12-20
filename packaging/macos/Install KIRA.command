@@ -62,8 +62,10 @@ if [[ ! -w "$INSTALL_DIR" ]]; then
 fi
 
 # 2. Bản cũ vào Thùng rác (khôi phục được), rồi chép bản mới.
+WAS_UPDATE=0
 if [[ -e "$TARGET_APP" ]]; then
   say "Chuyển bản KIRA cũ vào Thùng rác…"
+  WAS_UPDATE=1
   STAMP="$(date +%Y%m%d-%H%M%S)"
   ${SUDO[@]+"${SUDO[@]}"} mv "$TARGET_APP" "$HOME/.Trash/KIRA-cu-$STAMP.app" \
     || fail "không chuyển được bản cũ vào Thùng rác."
@@ -94,11 +96,24 @@ say "Đã cài xong KIRA $VERSION."
 cat <<'NEXT'
 
 Bước tiếp theo:
-  • Safari: Safari → Cài đặt → Tiện ích mở rộng → bật KIRA.
-  • Chrome: mở KIRA → Cài đặt, tab cài extension Chrome, làm theo hướng dẫn.
-
-Có thể đóng cửa sổ Terminal này.
+  • KIRA sẽ tự mở. Lần đầu chạy, onboarding sẽ dẫn bạn qua từng bước: về bạn,
+    kết nối AI, rồi tới cài extension trình duyệt.
+  • Muốn tự làm phần extension: mở KIRA → Cài đặt → tab "Lấy ảnh", làm theo
+    hướng dẫn Safari hoặc Chrome ở đó.
 NEXT
+
+if [[ "$WAS_UPDATE" == "1" ]]; then
+  cat <<'UPDATE_NOTE'
+
+Máy này đã có bản KIRA trước đó. Nếu Chrome đã cài extension KIRA từ bản cũ,
+hãy làm một trong hai việc để Chrome nạp bản mới:
+  • Mở chrome://extensions, tìm KIRA, bấm nút Reload (vòng tròn mũi tên).
+  • Hoặc khởi động lại Chrome.
+UPDATE_NOTE
+fi
+
+echo
+echo "Có thể đóng cửa sổ Terminal này."
 
 if [[ "${KIRA_NO_OPEN:-0}" != "1" ]]; then
   open "$TARGET_APP"

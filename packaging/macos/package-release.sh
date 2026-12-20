@@ -1,7 +1,8 @@
 #!/bin/bash
 # Assembles the distributable release zip from an already-built KIRA.app:
 # KIRA.app + "Install KIRA.command" (double-click installer) + sign-kira.sh +
-# entitlements + instructions. Run
+# entitlements + README.txt (Gatekeeper-block workaround, read first) +
+# HUONG-DAN.md (full instructions). Run
 # `pnpm release:mac` first to build and ad-hoc-sign KIRA.app.
 
 set -euo pipefail
@@ -29,6 +30,7 @@ cp "$SCRIPT_DIR/sign-kira.sh" "$STAGE_DIR/"
 chmod +x "$STAGE_DIR/Install KIRA.command" "$STAGE_DIR/sign-kira.sh"
 cp "$SCRIPT_DIR/KIRA-Safari-Extension.entitlements" "$STAGE_DIR/"
 cp "$SCRIPT_DIR/HUONG-DAN.md" "$STAGE_DIR/"
+cp "$SCRIPT_DIR/README.txt" "$STAGE_DIR/"
 
 ZIP_PATH="$RELEASE_DIR/${STAGE_NAME}.zip"
 rm -f "$ZIP_PATH" "${ZIP_PATH}.sha256"
