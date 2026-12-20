@@ -100,7 +100,16 @@ export function OnboardingWizard({
   const isLastStep = currentIndex === ONBOARDING_STEPS.length - 1
 
   return (
-    <UiKitPortalHost className="kira-uikit">
+    // uikit-passthrough-host (styles.css): this host sits bare under
+    // .app-shell with no already-elevated ancestor of its own, same as the
+    // close-file/quit confirm host below it. Without it, PortalHost's own
+    // `isolation: isolate` traps this dialog's z-index and backdrop-filter
+    // inside a separate layer — the backdrop stops dimming/blurring the
+    // canvas behind it, and (when Settings is also open) this dialog can
+    // win hit-testing but still lose the paint order to Settings' own
+    // overlay. `display: contents` removes the wrapper's box entirely, so
+    // both effects resolve against the real shared ancestor instead.
+    <UiKitPortalHost className="kira-uikit uikit-passthrough-host">
       {isPortalReady && (
         <ModalOverlay
           isOpen

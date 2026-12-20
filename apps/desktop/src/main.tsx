@@ -6094,13 +6094,16 @@ function FileWorkspace({
     setAiSettingsStatus(t('status.onboardingCompleted', lang))
   }
 
-  // §3.3: reopens the wizard at step 1 without forcing Settings open behind
-  // it — it's its own Modal now, not a second overlay stacked on Settings.
+  // §3.3: reopens the wizard at step 1. Closes Settings first — the wizard
+  // is its own Modal, not a second overlay meant to stack on top of
+  // Settings, and two simultaneously-open ModalOverlays each in their own
+  // UiKitPortalHost can win hit-testing while losing the paint order.
   function resetOnboarding() {
     const next = restartOnboardingState()
     writeOnboardingState(next)
     setOnboardingState(next)
     setIsOnboardingDismissed(false)
+    setIsSettingsOpen(false)
     setAiSettingsStatus(t('status.onboardingReset', lang))
   }
 
