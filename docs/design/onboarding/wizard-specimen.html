@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8" />
+<title>KIRA onboarding wizard — specimen</title>
+<style>
+  /* ---- Token: dark lấy nguyên từ styles.css :root (giá trị tĩnh thật).
+     Light xấp xỉ theo công thức "nền gần trắng, chữ ink" mà
+     buildProjectAppearanceStyle() tính động theo OKLCH cho từng project —
+     control-*/danger ở light là giá trị thật (từ .app-shell[data-color-mode="light"]),
+     bg/surface/text/accent ở light là xấp xỉ vì bản thật sinh runtime, không
+     có một hex tĩnh duy nhất. Ghi rõ trong report, không nhận vơ là token
+     chính xác 100%. */
+  :root {
+    --font-sans: "Inter Variable", -apple-system, BlinkMacSystemFont, ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+    --radius-1: 4px; --radius-2: 6px; --radius-3: 8px; --radius-4: 12px; --radius-5: 20px; --radius-6: 16px;
+    --text-mini: 10px; --text-small: 11px; --text-body: 13px; --text-title: 15px; --text-large: 20px;
+    --weight-body: 400; --weight-control: 560; --weight-title: 680; --weight-label: 800;
+    --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px; --space-6: 24px;
+  }
+  [data-mode="dark"] {
+    --bg-base: #0d0e0d; --bg-canvas: #101211; --surface-1: #151716; --surface-2: #1b1e1c; --surface-3: #222620;
+    --text-main: #f1eee7; --text-soft: #b3afa5; --text-muted: #8f8c80;
+    --accent-cyan: #84cdbc; --accent-strong: #9edccd;
+    --accent-weak: rgb(132 205 188 / 0.28); --accent-faint: rgb(158 220 205 / 0.12);
+    --border-soft: rgb(255 255 255 / 0.06); --border-strong: rgb(255 255 255 / 0.13);
+    --separator-hairline: rgb(255 255 255 / 0.052);
+    --control-primary: #f4f1ea; --control-primary-hover: #fffdf7; --control-primary-pressed: #dcd8cf; --control-on-primary: #0f1517;
+    --control-sheet: #1c2426; --control-sheet-hover: #222b2d; --control-sheet-edge: rgb(255 255 255 / 0.075);
+    --control-patch: rgb(255 255 255 / 0.065); --control-patch-pressed: rgb(255 255 255 / 0.035);
+    --control-danger-text: #e59587; --control-danger-edge: rgb(217 135 121 / 0.38);
+    --success-text: #8fcf9e; --success-bg: rgb(143 207 158 / 0.14); --success-edge: rgb(143 207 158 / 0.32);
+    --overlay: rgb(13 14 13 / 0.6);
+  }
+  [data-mode="light"] {
+    --bg-base: #f7f6f1; --bg-canvas: #f1efe8; --surface-1: #ece9e1; --surface-2: #e3ded3; --surface-3: #d8d2c3;
+    --text-main: #23211d; --text-soft: #5c584c; --text-muted: #8c876f;
+    --accent-cyan: #1f8f7c; --accent-strong: #167364;
+    --accent-weak: rgb(31 143 124 / 0.22); --accent-faint: rgb(31 143 124 / 0.1);
+    --border-soft: rgb(35 33 29 / 0.08); --border-strong: rgb(35 33 29 / 0.16);
+    --separator-hairline: rgb(35 33 29 / 0.07);
+    --control-primary: #23211d; --control-primary-hover: #35322c; --control-primary-pressed: #12110f; --control-on-primary: #f7f5f0;
+    --control-sheet: #fbfaf7; --control-sheet-hover: #ffffff; --control-sheet-edge: rgb(35 33 29 / 0.13);
+    --control-patch: rgb(35 33 29 / 0.065); --control-patch-pressed: rgb(35 33 29 / 0.1);
+    --control-danger-text: #8a4035; --control-danger-edge: rgb(138 64 53 / 0.4);
+    --success-text: #2f7a42; --success-bg: rgb(47 122 66 / 0.1); --success-edge: rgb(47 122 66 / 0.28);
+    --overlay: rgb(35 33 29 / 0.45);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: var(--font-sans); background: var(--bg-canvas); color: var(--text-main);
+    min-height: 100vh; display: flex; flex-direction: column; align-items: center;
+  }
+  .page-toolbar {
+    width: 100%; display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 24px; border-bottom: 1px solid var(--separator-hairline); background: var(--bg-base);
+  }
+  .page-toolbar h1 { font-size: var(--text-title); font-weight: var(--weight-title); margin: 0; }
+  .page-toolbar p { font-size: var(--text-small); color: var(--text-muted); margin: 2px 0 0; }
+  .mode-switch { display: flex; gap: 6px; }
+  .mode-switch button {
+    font: inherit; font-size: var(--text-small); font-weight: var(--weight-control); cursor: pointer;
+    padding: 6px 12px; border-radius: var(--radius-2); border: 1px solid var(--border-soft);
+    background: var(--surface-1); color: var(--text-soft);
+  }
+  .mode-switch button.is-active { background: var(--control-primary); color: var(--control-on-primary); border-color: transparent; }
+
+  .stage { flex: 1; width: 100%; display: flex; align-items: center; justify-content: center; padding: 48px 16px; background: var(--overlay); }
+
+  .wizard {
+    width: min(560px, 100%); background: var(--surface-1); border-radius: var(--radius-6);
+    box-shadow: 0 20px 60px rgb(0 0 0 / 0.35); border: 1px solid var(--border-soft);
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .wizard-header { padding: 20px 24px 0; display: flex; flex-direction: column; gap: 10px; }
+  .wizard-progress { display: flex; gap: 4px; }
+  .wizard-progress button {
+    flex: 1; height: 4px; border-radius: 999px; border: 0; cursor: pointer; padding: 0;
+    background: var(--border-soft);
+  }
+  .wizard-progress button.is-done { background: var(--accent-cyan); }
+  .wizard-progress button.is-current { background: var(--accent-strong); }
+  .wizard-progress button.is-skipped { background: var(--text-muted); }
+  .wizard-eyebrow { font-size: var(--text-small); color: var(--text-muted); font-weight: var(--weight-control); }
+
+  .wizard-body { padding: 18px 24px 24px; display: flex; flex-direction: column; gap: 16px; min-height: 320px; }
+  .step { display: none; flex-direction: column; gap: 16px; }
+  .step.is-active { display: flex; }
+  .step h2 { font-size: var(--text-large); font-weight: var(--weight-title); margin: 0; }
+  .step .hint { font-size: var(--text-body); color: var(--text-soft); margin: 0; line-height: 1.5; }
+
+  .field { display: flex; flex-direction: column; gap: 4px; }
+  .field label { font-size: var(--text-small); font-weight: var(--weight-control); color: var(--text-soft); }
+  .field input, .field textarea {
+    font: inherit; font-size: var(--text-body); padding: 7px 10px; border-radius: var(--radius-2);
+    border: 1px solid var(--border-strong); background: var(--bg-base); color: var(--text-main);
+  }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+  .btn {
+    font: inherit; font-size: var(--text-small); font-weight: var(--weight-control); cursor: pointer;
+    border: 0; border-radius: var(--radius-3); padding: 7px 14px; display: inline-flex; align-items: center; gap: 6px;
+  }
+  .btn-primary { background: var(--control-primary); color: var(--control-on-primary); }
+  .btn-primary:hover { background: var(--control-primary-hover); }
+  .btn-secondary { background: var(--control-sheet); color: var(--text-main); border: 1px solid var(--control-sheet-edge); }
+  .btn-secondary:hover { background: var(--control-sheet-hover); }
+  .btn-tertiary { background: transparent; color: var(--text-soft); }
+  .btn-tertiary:hover { background: var(--control-patch); color: var(--text-main); }
+  .btn[disabled] { opacity: 0.45; cursor: default; pointer-events: none; }
+
+  .option-row { display: flex; gap: 6px; }
+  .option-row .btn-secondary.is-selected { background: var(--accent-faint); border-color: var(--accent-cyan); color: var(--text-main); }
+
+  .badge {
+    font-size: var(--text-mini); font-weight: var(--weight-label); text-transform: uppercase; letter-spacing: 0.02em;
+    padding: 3px 7px; border-radius: 999px; display: inline-flex; align-items: center; gap: 4px;
+    white-space: nowrap; flex-shrink: 0;
+  }
+  .state-row { flex-wrap: nowrap; }
+  .state-row .state-text { min-width: 0; }
+  .badge-ok { background: var(--success-bg); color: var(--success-text); border: 1px solid var(--success-edge); }
+  .badge-checking { background: var(--surface-2); color: var(--text-soft); border: 1px solid var(--border-soft); }
+  .badge-error { background: rgb(217 135 121 / 0.12); color: var(--control-danger-text); border: 1px solid var(--control-danger-edge); }
+  .badge-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .badge-checking .badge-dot { animation: pulse 1.1s ease-in-out infinite; }
+  @keyframes pulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
+
+  .state-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border: 1px solid var(--border-soft); border-radius: var(--radius-3); background: var(--surface-2); }
+  .state-row .state-text { display: flex; flex-direction: column; gap: 2px; }
+  .state-row .state-text strong { font-size: var(--text-body); font-weight: var(--weight-control); }
+  .state-row .state-text span { font-size: var(--text-small); color: var(--text-muted); }
+
+  .preview-toggle { display: flex; gap: 4px; margin-top: -6px; }
+  .preview-toggle button {
+    font-size: 10px; padding: 3px 8px; border-radius: 999px; border: 1px dashed var(--border-strong);
+    background: transparent; color: var(--text-muted); cursor: pointer;
+  }
+  .preview-toggle button.is-active { border-style: solid; color: var(--text-main); border-color: var(--text-main); }
+
+  .error-note { font-size: var(--text-small); color: var(--control-danger-text); }
+
+  .wizard-footer {
+    display: flex; align-items: center; justify-content: space-between; padding: 14px 24px;
+    border-top: 1px solid var(--separator-hairline);
+  }
+  .wizard-footer .left, .wizard-footer .right { display: flex; gap: 8px; }
+
+  details.extension-steps summary { cursor: pointer; font-size: var(--text-small); color: var(--accent-cyan); }
+  details.extension-steps ol { margin: 8px 0 0; padding-left: 18px; font-size: var(--text-small); color: var(--text-soft); display: flex; flex-direction: column; gap: 6px; }
+
+  .mcp-port { font-size: var(--text-small); color: var(--text-muted); }
+  .mcp-row { display: flex; gap: 8px; align-items: flex-end; }
+  .mcp-row .field { flex: 1; }
+
+  .board-choice { display: flex; flex-direction: column; gap: 10px; }
+  .board-card { border: 1px solid var(--border-soft); border-radius: var(--radius-3); padding: 12px; display: flex; flex-direction: column; gap: 8px; background: var(--surface-2); }
+  .board-card h3 { margin: 0; font-size: var(--text-body); font-weight: var(--weight-control); }
+  .board-card p { margin: 0; font-size: var(--text-small); color: var(--text-muted); }
+</style>
+</head>
+<body data-mode="dark">
+
+<div class="page-toolbar">
+  <div>
+    <h1>KIRA onboarding wizard — specimen</h1>
+    <p>Mockup tĩnh cho docs/design/onboarding-spec.md. Bấm vào thanh tiến độ để xem từng bước; nút "preview" dưới mỗi bước đổi trạng thái đang kiểm/OK/lỗi.</p>
+  </div>
+  <div class="mode-switch">
+    <button id="mode-dark" class="is-active" onclick="setMode('dark')">Dark</button>
+    <button id="mode-light" onclick="setMode('light')">Light</button>
+  </div>
+</div>
+
+<div class="stage">
+  <div class="wizard">
+    <div class="wizard-header">
+      <div class="wizard-progress" id="progress"></div>
+      <span class="wizard-eyebrow" id="eyebrow">Bước 1 / 5</span>
+    </div>
+
+    <div class="wizard-body">
+
+      <!-- Bước 1: Về bạn -->
+      <section class="step is-active" data-step="0">
+        <h2>Về bạn</h2>
+        <p class="hint">Kira dùng cái này cho mọi yêu cầu, để bạn không phải giới thiệu lại. Bạn có thể điền sau trong Settings.</p>
+        <div class="grid-2">
+          <div class="field"><label>Tên</label><input placeholder="Việt" /></div>
+          <div class="field"><label>Vai trò</label><input placeholder="Art Director" /></div>
+          <div class="field"><label>Lĩnh vực</label><input placeholder="F&B, Branding" /></div>
+          <div class="field"><label>Nơi làm việc</label><input placeholder="TP.HCM" /></div>
+        </div>
+        <div class="field"><label>Gu thẩm mỹ</label><input placeholder="Korean minimal, Vietnamese folk" /></div>
+      </section>
+
+      <!-- Bước 2: Kết nối AI -->
+      <section class="step" data-step="1">
+        <h2>Kết nối AI</h2>
+        <p class="hint">Chọn một đường. Bạn có thể thêm hoặc đổi sau trong Settings.</p>
+        <div class="option-row">
+          <button class="btn btn-secondary is-selected">Codex</button>
+          <button class="btn btn-secondary">Claude Code</button>
+          <button class="btn btn-secondary">API key</button>
+        </div>
+        <div class="state-row">
+          <div class="state-text">
+            <strong>Codex</strong>
+            <span id="ai-detail">Đang chờ xác nhận trên trình duyệt…</span>
+          </div>
+          <span class="badge badge-checking" id="ai-badge"><span class="badge-dot"></span>Đang kiểm</span>
+        </div>
+        <div class="preview-toggle">
+          <span style="font-size:10px;color:var(--text-muted);align-self:center;">preview:</span>
+          <button class="is-active" onclick="setAiState('checking', this)">đang kiểm</button>
+          <button onclick="setAiState('ok', this)">ok</button>
+          <button onclick="setAiState('error', this)">lỗi</button>
+        </div>
+        <p class="error-note" id="ai-error" style="display:none;">Codex báo chưa đăng nhập. Bấm "Kiểm tra lại" sau khi hoàn tất trên trình duyệt.</p>
+      </section>
+
+      <!-- Bước 3: Extension -->
+      <section class="step" data-step="2">
+        <h2>Extension trình duyệt</h2>
+        <p class="hint">Cài để kéo ảnh từ Chrome hoặc Safari thẳng vào board. "Đã kết nối" nghĩa là KIRA vừa thấy extension nói chuyện qua cổng 47653, không chỉ là đã cài trên đĩa.</p>
+        <div class="state-row">
+          <div class="state-text">
+            <strong>Chrome / Chromium</strong>
+            <span id="ext-detail">Đang hoạt động, thấy lần cuối 2 phút trước.</span>
+          </div>
+          <span class="badge badge-ok" id="ext-badge"><span class="badge-dot"></span>Đang hoạt động</span>
+        </div>
+        <details class="extension-steps">
+          <summary>Các bước cài</summary>
+          <ol>
+            <li>Sao chép đường dẫn <code>dist/chrome</code></li>
+            <li>Mở chrome://extensions</li>
+            <li>Bật Developer mode</li>
+            <li>Load unpacked</li>
+            <li>Trong hộp thoại chọn thư mục, bấm <strong>Cmd+Shift+G</strong> rồi dán đường dẫn</li>
+            <li>Ghim icon extension lên thanh công cụ</li>
+          </ol>
+        </details>
+        <div class="preview-toggle">
+          <span style="font-size:10px;color:var(--text-muted);align-self:center;">preview:</span>
+          <button onclick="setExtState('checking', this)">đang kiểm</button>
+          <button class="is-active" onclick="setExtState('ok', this)">ok</button>
+          <button onclick="setExtState('error', this)">lỗi</button>
+        </div>
+        <div class="state-row">
+          <div class="state-text">
+            <strong>Thử chụp một ảnh mẫu</strong>
+            <span>Xác nhận round-trip đầy đủ, đặc biệt cần cho Safari.</span>
+          </div>
+          <button class="btn btn-secondary">Thử chụp</button>
+        </div>
+        <p class="hint" style="margin-top:-6px;">Rê chuột vào ảnh rồi bấm <strong>Alt+Shift+K</strong>, hoặc <strong>Alt+Shift+P</strong> để lưu cả trang.</p>
+        <div class="state-row">
+          <div class="state-text">
+            <strong>Safari</strong>
+            <span>Đã đăng ký, chưa hoạt động. Vào Safari &gt; Cài đặt &gt; Tiện ích mở rộng, bật KIRA, rồi cho phép trên mọi trang web.</span>
+          </div>
+          <span class="badge badge-checking"><span class="badge-dot"></span>Đã đăng ký</span>
+        </div>
+        <div class="state-row">
+          <div class="state-text">
+            <strong>Pinterest</strong>
+            <span>Thấy lần cuối 2 phút trước</span>
+          </div>
+          <span class="badge badge-ok"><span class="badge-dot"></span>Đã đăng nhập</span>
+        </div>
+      </section>
+
+      <!-- Bước 4: MCP -->
+      <section class="step" data-step="3">
+        <h2>MCP (tuỳ chọn)</h2>
+        <p class="hint">Cho Claude Desktop hoặc Claude Code đọc và đề xuất ý tưởng lên board của bạn. Bỏ qua nếu không dùng cái nào.</p>
+        <div class="state-row">
+          <div class="state-text"><strong>Bật MCP server</strong><span class="mcp-port">Cổng 47654</span></div>
+          <span class="badge badge-ok"><span class="badge-dot"></span>Đang bật</span>
+        </div>
+        <div class="mcp-row">
+          <div class="field"><label>Token</label><input readonly value="9f2a1c7e…b40d" /></div>
+          <button class="btn btn-secondary">Sao chép</button>
+        </div>
+        <div class="option-row">
+          <button class="btn btn-secondary">Sao chép config Claude Desktop</button>
+          <button class="btn btn-secondary">Sao chép config Claude Code</button>
+        </div>
+      </section>
+
+      <!-- Bước 5: Board đầu tiên -->
+      <section class="step" data-step="4">
+        <h2>Board đầu tiên</h2>
+        <p class="hint">Rời onboarding với một board có sẵn thứ gì đó, không phải canvas trắng.</p>
+        <div class="board-choice">
+          <div class="board-card">
+            <h3>Bắt đầu từ board chào mừng</h3>
+            <p>Luôn sẵn sàng, không cần AI.</p>
+            <button class="btn btn-primary" style="align-self:flex-start;">Dùng board này</button>
+          </div>
+          <div class="board-card">
+            <h3>Hoặc để AI dựng nháp</h3>
+            <p>Kết nối AI ở bước 2 trước đã.</p>
+            <div class="field"><textarea rows="2" placeholder="Mô tả thứ bạn muốn…" disabled></textarea></div>
+            <button class="btn btn-secondary" disabled>Dựng nháp</button>
+          </div>
+        </div>
+      </section>
+
+    </div>
+
+    <div class="wizard-footer">
+      <div class="left">
+        <button class="btn btn-tertiary" id="back-btn" onclick="go(-1)">Quay lại</button>
+      </div>
+      <div class="right">
+        <button class="btn btn-tertiary" onclick="skip()">Bỏ qua</button>
+        <button class="btn btn-primary" id="next-btn" onclick="go(1)">Tiếp</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  var STEP_NAMES = ['Về bạn', 'Kết nối AI', 'Extension', 'MCP', 'Board đầu tiên'];
+  var current = 0;
+  var skipped = {};
+
+  function renderProgress() {
+    var el = document.getElementById('progress');
+    el.innerHTML = '';
+    for (var i = 0; i < 5; i++) {
+      var b = document.createElement('button');
+      b.onclick = (function (idx) { return function () { showStep(idx); }; })(i);
+      if (i === current) b.className = 'is-current';
+      else if (skipped[i]) b.className = 'is-skipped';
+      else if (i < current) b.className = 'is-done';
+      el.appendChild(b);
+    }
+    document.getElementById('eyebrow').textContent = 'Bước ' + (current + 1) + ' / 5 — ' + STEP_NAMES[current];
+    document.getElementById('back-btn').disabled = current === 0;
+    document.getElementById('next-btn').textContent = current === 4 ? 'Xong' : 'Tiếp';
+  }
+  function showStep(i) {
+    current = i;
+    var steps = document.querySelectorAll('.step');
+    for (var j = 0; j < steps.length; j++) steps[j].classList.toggle('is-active', j === i);
+    renderProgress();
+  }
+  function go(delta) {
+    var next = current + delta;
+    if (next < 0 || next > 4) return;
+    showStep(next);
+  }
+  function skip() {
+    skipped[current] = true;
+    go(1);
+  }
+
+  function setAiState(state, btn) {
+    var group = btn.parentElement.querySelectorAll('button');
+    for (var i = 0; i < group.length; i++) group[i].classList.remove('is-active');
+    btn.classList.add('is-active');
+    var badge = document.getElementById('ai-badge');
+    var detail = document.getElementById('ai-detail');
+    var error = document.getElementById('ai-error');
+    if (state === 'checking') {
+      badge.className = 'badge badge-checking'; badge.innerHTML = '<span class="badge-dot"></span>Đang kiểm';
+      detail.textContent = 'Đang chờ xác nhận trên trình duyệt…'; error.style.display = 'none';
+    } else if (state === 'ok') {
+      badge.className = 'badge badge-ok'; badge.innerHTML = '<span class="badge-dot"></span>Đã kết nối';
+      detail.textContent = 'Codex: đã đăng nhập.'; error.style.display = 'none';
+    } else {
+      badge.className = 'badge badge-error'; badge.innerHTML = '<span class="badge-dot"></span>Lỗi';
+      detail.textContent = 'Chưa đăng nhập.'; error.style.display = 'block';
+    }
+  }
+
+  function setExtState(state, btn) {
+    var group = btn.parentElement.querySelectorAll('button');
+    for (var i = 0; i < group.length; i++) group[i].classList.remove('is-active');
+    btn.classList.add('is-active');
+    var badge = document.getElementById('ext-badge');
+    var detail = document.getElementById('ext-detail');
+    if (state === 'checking') {
+      badge.className = 'badge badge-checking'; badge.innerHTML = '<span class="badge-dot"></span>Đang chờ xác nhận';
+      detail.textContent = 'Đã cài. Đang chờ lần xác nhận đầu tiên qua cổng 47653…';
+    } else if (state === 'ok') {
+      badge.className = 'badge badge-ok'; badge.innerHTML = '<span class="badge-dot"></span>Đang hoạt động';
+      detail.textContent = 'Đang hoạt động, thấy lần cuối 2 phút trước.';
+    } else {
+      badge.className = 'badge badge-error'; badge.innerHTML = '<span class="badge-dot"></span>Chưa cài';
+      detail.textContent = 'Không tìm thấy extension đã cài ở đường dẫn mặc định.';
+    }
+  }
+
+  function setMode(mode) {
+    document.body.setAttribute('data-mode', mode);
+    document.getElementById('mode-dark').classList.toggle('is-active', mode === 'dark');
+    document.getElementById('mode-light').classList.toggle('is-active', mode === 'light');
+  }
+
+  renderProgress();
+</script>
+
+</body>
+</html>
