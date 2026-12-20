@@ -18,11 +18,15 @@ File này mở Terminal và tự làm hết:
 
 Nếu `/Applications` cần quyền quản trị, Terminal sẽ hỏi mật khẩu máy Mac một lần.
 
-Sau khi cài: vào **Safari → Cài đặt → Tiện ích mở rộng** và bật **KIRA**. Với Chrome, mở KIRA → **Cài đặt**, vào tab cài extension Chrome và làm theo hướng dẫn.
+KIRA sẽ tự mở sau khi cài, và onboarding lần đầu sẽ dẫn bạn qua từng bước: về bạn, kết nối AI, rồi tới cài extension trình duyệt. Muốn tự làm phần extension: mở KIRA → **Cài đặt** → tab **Lấy ảnh**. Với Safari: vào **Safari → Cài đặt → Tiện ích mở rộng** và bật **KIRA**. Với Chrome: làm theo hướng dẫn trong tab đó.
+
+### Cập nhật từ bản KIRA cũ
+
+Nếu máy đã có bản KIRA trước đó và Chrome đã cài extension KIRA từ bản cũ, sau khi cài đè bản mới hãy mở `chrome://extensions`, tìm KIRA rồi bấm nút Reload (vòng tròn mũi tên), hoặc khởi động lại Chrome. Chrome không tự nạp lại extension unpacked khi file trên đĩa đổi.
 
 ### Nếu macOS chặn file cài đặt
 
-Bộ cài không được Apple notarize, nên lần đầu bấm đúp macOS có thể báo không xác minh được nhà phát triển. Khi đó chọn một trong hai cách:
+Bộ cài không được Apple notarize, nên lần đầu bấm đúp macOS có thể báo không xác minh được nhà phát triển. Bản phát hành có sẵn file `README.txt` ngay cạnh `Install KIRA.command`, mở được ngay (không bị chặn như file lệnh), tóm tắt đúng hai cách xử lý dưới đây. Khi đó chọn một trong hai cách:
 
 - Vào **Cài đặt hệ thống → Quyền riêng tư & Bảo mật**, kéo xuống, bấm **Vẫn mở** cạnh dòng nhắc tới `Install KIRA.command`, rồi bấm đúp lại.
 - Hoặc mở Terminal, gõ `bash ` (có dấu cách), kéo file `Install KIRA.command` vào cửa sổ Terminal, rồi nhấn Return.
