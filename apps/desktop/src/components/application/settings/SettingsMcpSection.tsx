@@ -23,11 +23,13 @@ export function SettingsMcpSection({
   onToggle,
   onCopyClientConfig,
   t,
+  hideHeader,
 }: {
   status: McpServerInfo
   onToggle: (nextEnabled: boolean) => Promise<void>
   onCopyClientConfig: (target: McpClientTarget) => Promise<string>
   t: TFn
+  hideHeader?: boolean
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -75,10 +77,12 @@ export function SettingsMcpSection({
   return (
     <div className="mt-4 flex flex-col gap-2 border-t border-secondary pt-4" id="settings-mcp-server">
       <div className="flex items-center justify-between gap-3">
-        <div className="flex flex-col gap-0.5">
-          <h4 className="text-sm font-semibold text-secondary">{t('settings.advanced.mcp.title')}</h4>
-          <p className="text-xs text-tertiary">{t('settings.advanced.mcp.hint')}</p>
-        </div>
+        {!hideHeader && (
+          <div className="flex flex-col gap-0.5">
+            <h4 className="text-sm font-semibold text-secondary">{t('settings.advanced.mcp.title')}</h4>
+            <p className="text-xs text-tertiary">{t('settings.advanced.mcp.hint')}</p>
+          </div>
+        )}
         <Toggle
           aria-label={t('settings.advanced.mcp.title')}
           isSelected={status.enabled}

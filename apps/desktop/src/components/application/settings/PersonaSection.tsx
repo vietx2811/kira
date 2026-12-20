@@ -50,7 +50,7 @@ function toDraft(persona: UserPersona): Draft {
   }
 }
 
-export function PersonaSection({ lang }: { lang: 'en' | 'vi' }) {
+export function PersonaSection({ lang, hideHeader }: { lang: 'en' | 'vi'; hideHeader?: boolean }) {
   const c = copy[lang]
   const [original, setOriginal] = useState<unknown>(null)
   const [draft, setDraft] = useState<Draft>(() => toDraft({}))
@@ -100,10 +100,12 @@ export function PersonaSection({ lang }: { lang: 'en' | 'vi' }) {
 
   return (
     <section className="flex flex-col gap-3 border-b border-secondary pb-5" aria-label={c.title}>
-      <div className="flex flex-col gap-1">
-        <h3 className="text-md font-semibold text-primary">{c.title}</h3>
-        <p className="text-sm text-tertiary">{c.hint}</p>
-      </div>
+      {!hideHeader && (
+        <div className="flex flex-col gap-1">
+          <h3 className="text-md font-semibold text-primary">{c.title}</h3>
+          <p className="text-sm text-tertiary">{c.hint}</p>
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-3">
         <Input size="sm" label={c.name} {...field('name')} />
         <Input size="sm" label={c.role} placeholder="Art Director" {...field('role')} />
