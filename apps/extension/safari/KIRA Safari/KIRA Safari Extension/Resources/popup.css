@@ -207,6 +207,13 @@ h1 {
   font-weight: 500;
 }
 
+.queue-row {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-2);
+  background: var(--surface-1);
+}
+
 .filter-row {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

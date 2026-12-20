@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>KIRA Capture</title>
+    <title data-i18n="popupTitle">KIRA Capture</title>
     <link rel="stylesheet" href="tokens.css" />
     <link rel="stylesheet" href="popup.css" />
   </head>
@@ -28,33 +28,37 @@
             <path d="M12 1.75c.73 3.52 3.48 6.27 7 7-.01.01-.01.01 0 0-3.52.73-6.27 3.48-7 7-.73-3.52-3.48-6.27-7-7 3.52-.73 6.27-3.48 7-7Z" />
           </svg>
         </span>
-        <p>Mở <strong>Kira App</strong> để sử dụng tính năng này</p>
+        <p data-i18n="toastOpenKiraToUse">Open KIRA to use this feature</p>
       </section>
       <section class="capture-card">
         <img id="capture-preview" alt="" hidden />
         <div>
-          <h1 id="capture-title">Current tab</h1>
+          <h1 id="capture-title" data-i18n="popupCurrentTab">Current tab</h1>
           <p id="capture-source"></p>
         </div>
       </section>
+      <section id="queue-row" class="section-row queue-row" hidden>
+        <span id="queue-status"></span>
+        <button id="flush-queue" type="button" data-i18n="popupFlushQueueButton">Send now</button>
+      </section>
       <section id="image-section" class="image-section" hidden>
         <div class="section-row">
-          <span>Batch Save</span>
-          <button id="toggle-images" type="button">All</button>
+          <span data-i18n="popupBatchSave">Batch Save</span>
+          <button id="toggle-images" type="button" data-i18n="popupSelectAll">All</button>
         </div>
         <div class="filter-row" aria-label="Image filters">
           <label>
-            Min width
+            <span data-i18n="popupMinWidth">Min width</span>
             <input id="min-width" type="number" min="0" step="100" value="160" />
           </label>
           <label>
-            Min height
+            <span data-i18n="popupMinHeight">Min height</span>
             <input id="min-height" type="number" min="0" step="100" value="120" />
           </label>
           <label>
-            Format
+            <span data-i18n="popupFormat">Format</span>
             <select id="format-filter">
-              <option value="all">All</option>
+              <option value="all" data-i18n="popupFormatAll">All</option>
               <option value="jpg">JPG</option>
               <option value="png">PNG</option>
               <option value="webp">WEBP</option>
@@ -66,11 +70,11 @@
         <div id="image-grid" class="image-grid" aria-label="Page images"></div>
       </section>
       <section class="categorize-section" aria-label="Categorize">
-        <input id="capture-tags" type="text" placeholder="Tags, comma separated" />
-        <input id="capture-note" type="text" placeholder="Note" />
+        <input id="capture-tags" type="text" data-i18n-placeholder="popupTagsPlaceholder" placeholder="Tags, comma separated" />
+        <input id="capture-note" type="text" data-i18n-placeholder="popupNotePlaceholder" placeholder="Note" />
       </section>
-      <button id="copy-capture" type="button">Send to KIRA</button>
-      <p id="status" role="status">Paste in KIRA Library</p>
+      <button id="copy-capture" type="button" data-i18n="popupSendButton">Send to KIRA</button>
+      <p id="status" role="status" data-i18n="popupPasteInLibrary">Paste in KIRA Library</p>
     </main>
     <script type="module" src="popup.js"></script>
   </body>

@@ -1,3 +1,4 @@
+import { applyI18n, t } from './i18n';
 const pendingCaptureKey = 'pendingCapture';
 const fileTitle = document.getElementById('file-title');
 const statusNode = document.getElementById('status');
@@ -9,6 +10,7 @@ const unavailableNode = document.getElementById('app-unavailable');
 let pendingCapture = null;
 let pendingComboCapture = null;
 let currentContext = null;
+applyI18n(document);
 void init();
 async function init() {
     pendingCapture = await loadPendingCapture();
@@ -21,13 +23,13 @@ async function init() {
     wireDropTarget(document.querySelector('[data-target="undecided"]'), (event) => {
         const capture = captureFromDrop(event) ?? pendingCapture;
         if (!capture)
-            return setStatus('No image found');
+            return setStatus(t('dragWindowNoImageFound'));
         void sendAndClose({ ...capture, captureIntent: 'undecided' });
     });
     wireDropTarget(document.querySelector('[data-target="create"]'), (event) => {
         const capture = captureFromDrop(event) ?? pendingCapture;
         if (!capture)
-            return setStatus('No image found');
+            return setStatus(t('dragWindowNoImageFound'));
         pendingComboCapture = { ...capture, captureIntent: 'create-or-select' };
         combo.hidden = false;
         renderComboOptions();
@@ -62,11 +64,11 @@ async function sendBridgeMessage(message) {
     }
 }
 function renderContext() {
-    fileTitle.textContent = currentContext?.fileTitle || 'Open KIRA to target nodes';
+    fileTitle.textContent = currentContext?.fileTitle || t('dragWindowOpenKiraForNodes');
     nodeList.innerHTML = '';
     const nodes = Array.isArray(currentContext?.nodes) ? currentContext.nodes.slice(0, 24) : [];
     if (nodes.length === 0) {
-        nodeList.innerHTML = '<div class="node-card"><strong>No nodes from KIRA yet</strong><span>Drop left to keep undecided.</span></div>';
+        nodeList.innerHTML = `<div class="node-card"><strong>${escapeHtml(t('dragWindowNoNodesTitle'))}</strong><span>${escapeHtml(t('dragWindowNoNodesHint'))}</span></div>`;
         return;
     }
     for (const node of nodes) {
@@ -76,7 +78,7 @@ function renderContext() {
         wireDropTarget(card, (event) => {
             const capture = captureFromDrop(event) ?? pendingCapture;
             if (!capture)
-                return setStatus('No image found');
+                return setStatus(t('dragWindowNoImageFound'));
             void sendAndClose({ ...capture, targetNode: { kind: node.kind, id: node.id }, captureIntent: 'target-node' });
         });
         nodeList.append(card);
@@ -89,7 +91,7 @@ function renderComboOptions() {
         .slice(0, 6);
     comboList.innerHTML = '';
     if (query) {
-        comboList.append(comboButton(`Create "${comboInput.value.trim()}"`, () => {
+        comboList.append(comboButton(t('comboCreateLabel', [comboInput.value.trim()]), () => {
             if (!pendingComboCapture)
                 return;
             void sendAndClose({ ...pendingComboCapture, createIdeaTitle: comboInput.value.trim(), captureIntent: 'create-or-select' });
@@ -175,10 +177,12 @@ function toCaptureUrl(value, base) {
     }
 }
 async function sendAndClose(capture) {
-    setStatus('Sending to KIRA');
+    setStatus(t('dragWindowSending'));
     const response = await sendBridgeMessage({ type: 'kira-post-capture', capture });
     if (!response?.ok) {
-        setStatus('KIRA unavailable');
+        setStatus(response?.status === 'rejected'
+            ? t('toastRejected', [response.reason || t('toastRejectedUnknownReason')])
+            : t('popupUnavailableOnly'));
         return;
     }
     await chrome.storage.local.remove([pendingCaptureKey]);
@@ -205,4 +209,3 @@ function escapeHtml(value) {
         "'": '&#39;',
     }[char] ?? char));
 }
-export {};

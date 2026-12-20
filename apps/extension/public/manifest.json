@@ -1,8 +1,9 @@
 {
   "manifest_version": 3,
-  "name": "KIRA",
+  "name": "__MSG_appName__",
   "version": "1.2.0",
-  "description": "Capture to KIRA.",
+  "description": "__MSG_extDescription__",
+  "default_locale": "en",
   "permissions": ["activeTab", "contextMenus", "clipboardWrite", "scripting", "storage", "alarms"],
   "host_permissions": ["http://127.0.0.1:47653/*"],
   "background": {
@@ -18,16 +19,16 @@
   ],
   "action": {
     "default_popup": "popup.html",
-    "default_title": "KIRA"
+    "default_title": "__MSG_appName__"
   },
   "commands": {
     "save-hovered-image": {
       "suggested_key": { "default": "Alt+Shift+K" },
-      "description": "Save the image under the cursor to KIRA"
+      "description": "__MSG_commandSaveHoveredImage__"
     },
     "save-page": {
       "suggested_key": { "default": "Alt+Shift+P" },
-      "description": "Save this page to KIRA"
+      "description": "__MSG_commandSavePage__"
     }
   },
   "icons": {

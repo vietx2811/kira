@@ -31,6 +31,10 @@ declare const chrome: {
       ) => void
     }
   }
+  i18n: {
+    getMessage: (messageName: string, substitutions?: string | string[]) => string
+    getUILanguage: () => string
+  }
   runtime: {
     getURL: (path: string) => string
     sendMessage: (message: unknown) => Promise<unknown>
@@ -44,6 +48,9 @@ declare const chrome: {
       ) => void
     }
     onInstalled: {
+      addListener: (callback: () => void) => void
+    }
+    onStartup: {
       addListener: (callback: () => void) => void
     }
   }
