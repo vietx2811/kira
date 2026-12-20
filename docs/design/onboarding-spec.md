@@ -372,7 +372,7 @@ Hai task Orchestrator đã giao sau audit extension, bước 3 ở §4.3 đặc 
 
 | Việc | Nhánh | Thay cho |
 |---|---|---|
-| Sửa phát hiện Chrome (đọc `Secure Preferences`, `stale_path`), `GET /ping` + `get_extension_presence` → `{lastSeenAtMs, browser}` + event `kira:extension-seen`, mở đúng `chrome://extensions`, `status.detail` thành mã trạng thái | `backend/extension-presence` | Thay hẳn đề xuất `/handshake`+`lastHandshakeAt` ở bản spec trước — đây là tên lệnh/event thật đang được code, dùng tên này khi triển khai wizard |
+| Sửa phát hiện Chrome (đọc `Secure Preferences`, `stale_path`), endpoint `GET /ping`, **mọi request tới từ origin extension cập nhật presence** (không chỉ `/ping` — `/context`, `/capture` cũng tính), command `get_extension_presence` → `{lastSeenAtMs, browser}` + event `kira:extension-seen`, mở đúng `chrome://extensions`, `status.detail` thành mã trạng thái | `backend/extension-presence` | Thay hẳn đề xuất `/handshake`+`lastHandshakeAt` ở bản spec trước — đây là tên lệnh/event thật đang được code, dùng tên này khi triển khai wizard |
 | Extension tự ping khi khởi động, tách `sent`/`queued`/`rejected` cho toast, đồng bộ ngôn ngữ thông báo | `worker/extension-fixes` | — |
 | `get_extension_install_status` / `open_extension_install_target` / `sync_chrome_extension_dist_command` (đã có từ trước, không đổi chữ ký ngoài field mới) | hiện có | 3 |
 | `kira:connection` event (chỉ `service: "pinterest"`, `lib.rs:4877-4889`) | hiện có | 3 (mục phụ Pinterest) |
