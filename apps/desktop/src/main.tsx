@@ -22,6 +22,16 @@ import { ensureNodeTitle, mergeIdeaNotesIntoContent } from './kira/editor/nodeMi
 import { Segmented } from './components/Segmented'
 import { ReferenceThumb, referenceAspect } from './components/ReferenceThumb'
 import { SettingsView } from './components/application/settings/SettingsView'
+import { OnboardingWizard } from './components/application/onboarding/OnboardingWizard'
+import {
+  finishOnboardingState,
+  ONBOARDING_STEPS,
+  readOnboardingState,
+  restartOnboardingState,
+  writeOnboardingState,
+  type OnboardingStateV2,
+  type OnboardingStepId,
+} from '@/kira/onboarding'
 import { EvidenceInbox } from './components/application/library/EvidenceInbox'
 import { positionReferenceTagPopover } from './components/application/library/ReferenceTags'
 import { WorkspaceChrome } from './components/application/workspace-chrome/WorkspaceChrome'
@@ -882,19 +892,65 @@ const UI_STRINGS: Record<string, { en: string; vi: string }> = {
   'ai.model.pick': { en: 'Choose a model', vi: 'Chọn model' },
   'ai.model.notConnected': { en: 'No AI connected', vi: 'Chưa kết nối AI' },
   'ai.model.connectMore': { en: 'Connect AI…', vi: 'Kết nối AI…' },
-  'onboarding.title': { en: 'Welcome to KIRA', vi: 'Chào mừng đến với KIRA' },
-  'onboarding.body': { en: 'Collect references and connect them into ideas. Everything stays on this Mac.', vi: 'Gom ảnh tham khảo và nối chúng thành ý tưởng. Mọi thứ nằm trên máy của bạn.' },
-  'onboarding.ai.label': { en: 'AI', vi: 'AI' },
-  'onboarding.ai.ready': { en: '{name} connected', vi: 'Đã kết nối {name}' },
-  'onboarding.ai.missing': { en: 'Not connected. Needed to draft a board from a description.', vi: 'Chưa kết nối. Cần để dựng bảng nháp từ mô tả.' },
-  'onboarding.ai.connect': { en: 'Connect', vi: 'Kết nối' },
-  'onboarding.ai.change': { en: 'Change', vi: 'Đổi' },
-  'onboarding.capture.label': { en: 'Browser capture', vi: 'Lấy ảnh từ trình duyệt' },
-  'onboarding.capture.ready': { en: 'Installed in {names}', vi: 'Đã cài trên {names}' },
-  'onboarding.capture.missing': { en: 'Not installed. Drag images from any page onto a board.', vi: 'Chưa cài. Kéo ảnh từ trang web bất kỳ vào bảng.' },
-  'onboarding.capture.install': { en: 'Install', vi: 'Cài đặt' },
-  'onboarding.capture.manage': { en: 'Manage', vi: 'Quản lý' },
-  'onboarding.start': { en: 'Get started', vi: 'Bắt đầu' },
+  'common.next': { en: 'Next', vi: 'Tiếp' },
+  'common.skip': { en: 'Skip', vi: 'Bỏ qua' },
+  'onboarding.wizard.title': { en: 'Set up KIRA', vi: 'Thiết lập KIRA' },
+  'onboarding.exit': { en: 'Exit setup', vi: 'Thoát thiết lập' },
+  'onboarding.step.persona.title': { en: 'About you', vi: 'Về bạn' },
+  'onboarding.step.persona.hint': {
+    en: 'Kira uses this on every request so you never repeat yourself. You can fill this in later from Settings.',
+    vi: 'Kira dùng cái này cho mọi yêu cầu, để bạn không phải lặp lại. Bạn có thể điền sau trong Settings.',
+  },
+  'onboarding.step.ai.title': { en: 'Connect AI', vi: 'Kết nối AI' },
+  'onboarding.step.ai.hint': { en: 'Pick one. You can add more or switch later in Settings.', vi: 'Chọn một đường. Bạn có thể thêm hoặc đổi sau trong Settings.' },
+  'onboarding.step.ai.option.codex': { en: 'Codex', vi: 'Codex' },
+  'onboarding.step.ai.option.claudeCode': { en: 'Claude Code', vi: 'Claude Code' },
+  'onboarding.step.ai.option.apiKey': { en: 'API key', vi: 'API key' },
+  'onboarding.step.ai.claudeCode.hint': {
+    en: 'Opens Terminal to run claude auth login. KIRA never sees your token.',
+    vi: 'Mở Terminal để chạy claude auth login. KIRA không bao giờ thấy token của bạn.',
+  },
+  'onboarding.step.ai.checking': { en: 'Checking connection…', vi: 'Đang kiểm tra kết nối…' },
+  'onboarding.step.ai.retry': { en: 'Check again', vi: 'Kiểm tra lại' },
+  'onboarding.step.extension.title': { en: 'Browser extension', vi: 'Extension trình duyệt' },
+  'onboarding.step.extension.hint': {
+    en: 'Install it to pull images from Chrome or Safari straight onto your board.',
+    vi: 'Cài để kéo ảnh từ Chrome hoặc Safari thẳng vào board.',
+  },
+  'onboarding.step.extension.active': { en: 'Active, last seen {time}', vi: 'Đang hoạt động, thấy lần cuối {time}' },
+  'onboarding.step.extension.waiting': { en: 'Installed. Waiting for the first confirmation.', vi: 'Đã cài. Đang chờ xác nhận lần đầu.' },
+  'onboarding.step.extension.tryCapture': { en: 'Try a sample capture', vi: 'Thử chụp một ảnh mẫu' },
+  'onboarding.step.extension.tryCapture.success': { en: 'Got it, the extension can reach KIRA', vi: 'Đã nhận, extension nói chuyện được với KIRA' },
+  'onboarding.step.extension.tryCapture.failed': {
+    en: 'No capture arrived. On Safari, check the website permission below.',
+    vi: 'Chưa thấy ảnh nào tới. Trên Safari, kiểm quyền trang web bên dưới.',
+  },
+  'onboarding.step.extension.chrome.pasteShortcut': {
+    en: 'In the folder picker, press Cmd+Shift+G and paste the path',
+    vi: 'Trong hộp thoại chọn thư mục, bấm Cmd+Shift+G rồi dán đường dẫn',
+  },
+  'onboarding.step.extension.chrome.pinIcon': { en: 'Pin the extension icon to your toolbar', vi: 'Ghim icon extension lên thanh công cụ' },
+  'onboarding.step.extension.shortcuts': {
+    en: 'Hover an image and press Alt+Shift+K, or Alt+Shift+P to save the whole page',
+    vi: 'Rê chuột vào ảnh rồi bấm Alt+Shift+K, hoặc Alt+Shift+P để lưu cả trang',
+  },
+  'onboarding.step.extension.safari.registered': { en: 'Registered, not yet active', vi: 'Đã đăng ký, chưa hoạt động' },
+  'onboarding.step.extension.safari.allowAllSites': {
+    en: 'In Safari > Settings > Extensions, turn KIRA on, then allow it on every website',
+    vi: 'Trong Safari > Cài đặt > Tiện ích mở rộng, bật KIRA, rồi cho phép trên mọi trang web',
+  },
+  'onboarding.step.mcp.title': { en: 'MCP (optional)', vi: 'MCP (tuỳ chọn)' },
+  'onboarding.step.mcp.hint': {
+    en: 'Lets Claude Desktop or Claude Code read and propose ideas on your board. Skip if you do not use either.',
+    vi: 'Cho Claude Desktop hoặc Claude Code đọc và đề xuất ý tưởng lên board của bạn. Bỏ qua nếu không dùng cái nào.',
+  },
+  'onboarding.step.board.title': { en: 'Your first board', vi: 'Board đầu tiên' },
+  'onboarding.step.board.hint': { en: 'Leave with something on the board, not a blank canvas.', vi: 'Rời đi với một thứ gì đó trên board, không phải canvas trắng.' },
+  'onboarding.step.board.welcome': { en: 'Start from the welcome board', vi: 'Bắt đầu từ board chào mừng' },
+  'onboarding.step.board.aiPrompt': { en: 'Or describe what you want and let AI draft it', vi: 'Hoặc mô tả thứ bạn muốn và để AI dựng nháp' },
+  'onboarding.step.board.draftButton': { en: 'Draft it', vi: 'Dựng nháp' },
+  'onboarding.step.board.aiDisabledHint': { en: 'Connect an AI provider in step 2 first', vi: 'Kết nối AI ở bước 2 trước đã' },
+  'onboarding.step.board.finish': { en: 'Done', vi: 'Xong' },
   'zero.restore': { en: 'Continue where you left off', vi: 'Tiếp tục phiên trước' },
   'zero.title': { en: 'New board', vi: 'Bảng mới' },
   'zero.subtitle': { en: 'Describe it and Kira drafts the first version, or start blank.', vi: 'Mô tả để Kira dựng bản nháp đầu tiên, hoặc bắt đầu với bảng trống.' },
@@ -1607,7 +1663,7 @@ const UI_STRINGS: Record<string, { en: string; vi: string }> = {
   'settings.advanced.replayReset': { en: 'Replay / reset', vi: 'Xem lại / đặt lại' },
   'settings.advanced.onboardingHint': { en: 'Replay first-run setup for AI providers, local fallback, and browser capture.', vi: 'Xem lại bước thiết lập đầu tiên cho provider AI, dự phòng tại máy, và lấy ảnh từ trình duyệt.' },
   'settings.advanced.openWelcome': { en: 'Open Welcome.kira', vi: 'Mở Welcome.kira' },
-  'settings.advanced.resetOnboarding': { en: 'Reset onboarding', vi: 'Đặt lại onboarding' },
+  'settings.advanced.resetOnboarding': { en: 'Restart onboarding', vi: 'Khởi động lại onboarding' },
   'settings.advanced.mcp.title': { en: 'MCP server', vi: 'MCP server' },
   'settings.advanced.mcp.hint': {
     en: 'Lets Claude Desktop or Claude Code read this board and suggest one new idea at a time. The token is generated by KIRA itself, not any CLI. Suggestions always land in "Needs you" for review, never written to the canvas directly.',
@@ -2216,7 +2272,6 @@ function makeSessionUid(prefix: string) {
 function makeFileId() {
   return makeSessionUid('file')
 }
-const onboardingStorageKey = 'kira.onboarding.v1.completed'
 const inspectorLinkedListLimit = 8
 const outlineReferenceLimit = 6
 const duplicateCandidateThreshold = 8
@@ -3327,7 +3382,42 @@ function FileWorkspace({
   // Which tab a settingsFocusNonce bump lands on. Before 'capture' existed the
   // nonce always meant the AI tab.
   const [settingsFocusTab, setSettingsFocusTab] = useState<'ai' | 'capture'>('ai')
-  const [isOnboardingOpen, setIsOnboardingOpen] = useState(() => !readOnboardingCompleted())
+  const [onboardingState, setOnboardingState] = useState<OnboardingStateV2>(() => readOnboardingState())
+  // Exiting mid-wizard (the X button, or Escape) keeps completed:false so the
+  // wizard still auto-opens on the next launch (§3.3), but shouldn't pop
+  // right back open in this same session — that needs a flag of its own,
+  // not folded into the persisted state.
+  const [isOnboardingDismissed, setIsOnboardingDismissed] = useState(false)
+  const isOnboardingOpen = !onboardingState.completed && !isOnboardingDismissed
+  function onboardingJumpToStep(step: OnboardingStepId) {
+    setOnboardingState((current) => {
+      const next = { ...current, currentStep: step }
+      writeOnboardingState(next)
+      return next
+    })
+  }
+  function onboardingAdvanceStep(step: OnboardingStepId, markSkipped: boolean) {
+    const index = ONBOARDING_STEPS.indexOf(step)
+    const nextStep = ONBOARDING_STEPS[index + 1] ?? null
+    setOnboardingState((current) => {
+      const next: OnboardingStateV2 = {
+        ...current,
+        currentStep: nextStep,
+        skippedSteps: markSkipped && !current.skippedSteps.includes(step) ? [...current.skippedSteps, step] : current.skippedSteps,
+      }
+      writeOnboardingState(next)
+      return next
+    })
+  }
+  function onboardingSkipStep() {
+    onboardingAdvanceStep(onboardingState.currentStep ?? 'persona', true)
+  }
+  function onboardingNextStep() {
+    onboardingAdvanceStep(onboardingState.currentStep ?? 'persona', false)
+  }
+  function onboardingExit() {
+    setIsOnboardingDismissed(true)
+  }
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
   useEffect(() => {
     if (!isSettingsOpen) return
@@ -4274,8 +4364,9 @@ function FileWorkspace({
     applyProjectTemplate('welcome')
     setActiveView('Canvas')
     if (completeOnboarding) {
-      writeOnboardingCompleted(true)
-      setIsOnboardingOpen(false)
+      const next = finishOnboardingState()
+      writeOnboardingState(next)
+      setOnboardingState(next)
     }
   }
 
@@ -5997,15 +6088,19 @@ function FileWorkspace({
   }
 
   function finishOnboarding() {
-    writeOnboardingCompleted(true)
-    setIsOnboardingOpen(false)
+    const next = finishOnboardingState()
+    writeOnboardingState(next)
+    setOnboardingState(next)
     setAiSettingsStatus(t('status.onboardingCompleted', lang))
   }
 
+  // §3.3: reopens the wizard at step 1 without forcing Settings open behind
+  // it — it's its own Modal now, not a second overlay stacked on Settings.
   function resetOnboarding() {
-    writeOnboardingCompleted(false)
-    setIsSettingsOpen(true)
-    setIsOnboardingOpen(true)
+    const next = restartOnboardingState()
+    writeOnboardingState(next)
+    setOnboardingState(next)
+    setIsOnboardingDismissed(false)
     setAiSettingsStatus(t('status.onboardingReset', lang))
   }
 
@@ -9017,12 +9112,30 @@ function FileWorkspace({
         </div>
       )}
       {isOnboardingOpen && (
-        <OnboardingOverlay
-          aiStatus={draftAiStatus}
+        <OnboardingWizard
+          state={onboardingState}
+          onJump={onboardingJumpToStep}
+          onSkip={onboardingSkipStep}
+          onNext={onboardingNextStep}
+          onExit={onboardingExit}
+          onFinish={finishOnboarding}
+          lang={lang}
+          t={(key, vars) => t(key, lang, vars)}
+          aiProviders={aiProviders}
+          onAiConnect={connectAiProvider}
+          onAiTest={testAiProvider}
           extensionInstallStatus={extensionInstallStatus}
-          onClose={finishOnboarding}
-          onConnectAi={openAiProviderSettings}
-          onOpenCapture={openCaptureSettings}
+          onExtensionAction={handleExtensionInstallAction}
+          onExtensionRefresh={refreshExtensionInstallStatus}
+          onCopyChromeDistPath={handleCopyChromeDistPath}
+          pinterestConnectionStatus={pinterestConnectionStatus}
+          onOpenPinterestLogin={() => void openExternalPinterestUrl('https://www.pinterest.com/login/')}
+          mcpServerStatus={mcpServerStatus}
+          onToggleMcpServer={handleToggleMcpServer}
+          onCopyMcpClientConfig={buildMcpClientConfig}
+          aiAvailable={draftAiStatus.ready}
+          onOpenWelcome={() => openWelcomeProject(true)}
+          onDraftBoard={draftBoardFromPrompt}
         />
       )}
       <UiKitPortalHost className="kira-uikit uikit-passthrough-host">
@@ -9569,79 +9682,6 @@ function App() {
         />
       ))}
     </>
-  )
-}
-
-// One card, one action (DESIGN.md: no multi-step wizard, no page dots). The
-// two rows say plainly whether AI and browser capture are set up, because
-// both are optional and the old overlay only said "AI optional" either way;
-// each row has its one action, and "Get started" is the only primary.
-function OnboardingOverlay({
-  aiStatus,
-  extensionInstallStatus,
-  onClose,
-  onConnectAi,
-  onOpenCapture,
-}: {
-  aiStatus: DraftAiStatus
-  extensionInstallStatus: ExtensionInstallStatus
-  onClose: () => void
-  onConnectAi: () => void
-  onOpenCapture: () => void
-}) {
-  const lang = useLangStore((state) => state.lang)
-  const installedBrowsers = extensionInstallTargets
-    .filter((target) => extensionStatusForTarget(extensionInstallStatus, target.id).installed)
-    .map((target) => target.title)
-
-  return (
-    <div className="onboarding-backdrop" role="dialog" aria-modal="true" aria-labelledby="onboarding-title">
-      {/* React Aria's FocusScope, the same mechanism the kit's Modal gives Settings:
-          Tab cycles inside the dialog instead of walking into the app behind the
-          opaque backdrop, and focus is restored to whatever had it on close. The
-          primary CTA takes initial focus. */}
-      <FocusScope contain restoreFocus>
-        <section className="onboarding-card">
-          <div className="kira-aura onboarding-aura" aria-hidden="true" />
-          <span className="onboarding-app-icon" aria-hidden="true">
-            <img src="/kira-icon.png" alt="" />
-          </span>
-          <div className="onboarding-copy">
-            <h2 id="onboarding-title">{t('onboarding.title', lang)}</h2>
-            <p>{t('onboarding.body', lang)}</p>
-          </div>
-          <ul className="onboarding-setup">
-            <li>
-              <span className={aiStatus.ready ? 'onboarding-setup-dot is-ready' : 'onboarding-setup-dot'} aria-hidden="true" />
-              <span className="onboarding-setup-text">
-                <strong>{t('onboarding.ai.label', lang)}</strong>
-                <small>{aiStatus.ready ? t('onboarding.ai.ready', lang, { name: aiStatus.label }) : t('onboarding.ai.missing', lang)}</small>
-              </span>
-              <Button color="secondary" size="sm" onPress={() => { onConnectAi(); onClose() }}>
-                {aiStatus.ready ? t('onboarding.ai.change', lang) : t('onboarding.ai.connect', lang)}
-              </Button>
-            </li>
-            <li>
-              <span className={installedBrowsers.length > 0 ? 'onboarding-setup-dot is-ready' : 'onboarding-setup-dot'} aria-hidden="true" />
-              <span className="onboarding-setup-text">
-                <strong>{t('onboarding.capture.label', lang)}</strong>
-                <small>
-                  {installedBrowsers.length > 0
-                    ? t('onboarding.capture.ready', lang, { names: installedBrowsers.join(', ') })
-                    : t('onboarding.capture.missing', lang)}
-                </small>
-              </span>
-              <Button color="secondary" size="sm" onPress={() => { onOpenCapture(); onClose() }}>
-                {installedBrowsers.length > 0 ? t('onboarding.capture.manage', lang) : t('onboarding.capture.install', lang)}
-              </Button>
-            </li>
-          </ul>
-          <Button color="primary" size="md" autoFocus className="onboarding-start" onPress={onClose}>
-            {t('onboarding.start', lang)}
-          </Button>
-        </section>
-      </FocusScope>
-    </div>
   )
 }
 
@@ -20502,19 +20542,6 @@ function readProjectSnapshot(): ProjectSnapshot {
   }
 }
 
-function readOnboardingCompleted() {
-  if (typeof window === 'undefined') return true
-  return window.localStorage.getItem(onboardingStorageKey) === 'true'
-}
-
-function writeOnboardingCompleted(completed: boolean) {
-  if (typeof window === 'undefined') return
-  if (completed) {
-    window.localStorage.setItem(onboardingStorageKey, 'true')
-  } else {
-    window.localStorage.removeItem(onboardingStorageKey)
-  }
-}
 
 function isProjectSnapshot(value: unknown): value is ProjectSnapshot {
   if (!value || typeof value !== 'object') return false
