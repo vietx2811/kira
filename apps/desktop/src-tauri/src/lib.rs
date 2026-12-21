@@ -12,10 +12,10 @@ use std::{
     io::{Cursor, Read, Write},
     net::{TcpListener, TcpStream},
     path::{Path, PathBuf},
-    process::{Command, Output},
+    process::{Child, Command, Output},
     sync::{Arc, Mutex, MutexGuard},
     thread,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 use rmcp::schemars;
@@ -648,28 +648,50 @@ fn delete_provider_secret(provider_id: String) -> Result<(), String> {
     delete_secret_from_keychain(&clean_provider_id)
 }
 
+// Each of these four builds a `reqwest::blocking::Client` (for BYOK/local
+// providers) or runs a CLI subprocess (Codex, Claude Code) and blocks on it
+// synchronously. Calling that straight from an async command body used to
+// panic ("Cannot drop a runtime in a context where blocking is not
+// allowed") the moment the blocking client was built/dropped on a tokio
+// worker, same failure `fetch_capture_image` had (see its comment) — the
+// panicked task never resolves or rejects the JS invoke() promise, so the
+// UI's "testing..."/"generating..." state hung forever. spawn_blocking runs
+// the work on tokio's dedicated blocking-thread pool instead. See P0-1 in
+// docs/research/2026-12-21-audit-ai.md.
 #[tauri::command]
 async fn test_ai_provider(provider: AiProviderTestRequest) -> Result<AiProviderTestResult, String> {
     let provider_id = validate_provider_id(&provider.provider_id)?;
-    test_ai_provider_native(&provider_id, &provider)
+    tauri::async_runtime::spawn_blocking(move || test_ai_provider_native(&provider_id, &provider))
+        .await
+        .map_err(|error| format!("test_ai_provider task failed: {error}"))?
 }
 
 #[tauri::command]
 async fn list_ai_models(provider: AiProviderTestRequest) -> Result<AiModelListResult, String> {
     let provider_id = validate_provider_id(&provider.provider_id)?;
-    list_ai_models_native(&provider_id, &provider)
+    tauri::async_runtime::spawn_blocking(move || list_ai_models_native(&provider_id, &provider))
+        .await
+        .map_err(|error| format!("list_ai_models task failed: {error}"))?
 }
 
 #[tauri::command]
 async fn generate_ai_text(request: AiGenerationRequest) -> Result<AiGenerationResult, String> {
     let provider_id = validate_provider_id(&request.provider.provider_id)?;
-    generate_ai_text_native(&provider_id, &request.provider, &request.prompt)
+    tauri::async_runtime::spawn_blocking(move || {
+        generate_ai_text_native(&provider_id, &request.provider, &request.prompt)
+    })
+    .await
+    .map_err(|error| format!("generate_ai_text task failed: {error}"))?
 }
 
 #[tauri::command]
 async fn generate_ai_vision(request: AiVisionGenerationRequest) -> Result<AiGenerationResult, String> {
     let provider_id = validate_provider_id(&request.provider.provider_id)?;
-    generate_ai_vision_native(&provider_id, &request.provider, &request.prompt, &request.image_data_url)
+    tauri::async_runtime::spawn_blocking(move || {
+        generate_ai_vision_native(&provider_id, &request.provider, &request.prompt, &request.image_data_url)
+    })
+    .await
+    .map_err(|error| format!("generate_ai_vision task failed: {error}"))?
 }
 
 #[tauri::command]
@@ -2380,7 +2402,43 @@ fn codex_bin_path() -> Option<PathBuf> {
     find_bin_in_dirs(&common_cli_search_dirs(), "codex")
 }
 
-fn run_codex_helper(args: &[&std::ffi::OsStr], stdin_data: Option<&str>) -> Result<Output, String> {
+// Codex `status`/`logout` only talk to local files and should answer in a
+// second or two; `generate` makes a real model call, so it gets a longer
+// budget. Either way a bound exists — see CODEX_GENERATION_TIMEOUT_SECS.
+const CODEX_STATUS_TIMEOUT_SECS: u64 = 20;
+const CODEX_GENERATION_TIMEOUT_SECS: u64 = 120;
+// `claude -p` likewise: a real generation call vs. the fast handshake in
+// claude_code_supported_models (which has its own short recv_timeout).
+const CLAUDE_CODE_GENERATION_TIMEOUT_SECS: u64 = 120;
+
+// Waits for `child` to exit, killing it by PID if it doesn't within
+// `timeout`. A plain `Child::wait_with_output()` has no deadline of its own
+// and blocks forever on a CLI that hangs — e.g. a slow Claude Code hook, or
+// a Codex sidecar stuck on a network call (P1-3/P1-4 in
+// docs/research/2026-12-21-audit-ai.md). The wait runs on a helper thread so
+// the timeout can actually interrupt it.
+fn wait_with_output_and_timeout(child: Child, timeout: Duration) -> Result<Output, String> {
+    let pid = child.id();
+    let (tx, rx) = std::sync::mpsc::channel();
+    thread::spawn(move || {
+        let _ = tx.send(child.wait_with_output());
+    });
+    match rx.recv_timeout(timeout) {
+        Ok(Ok(output)) => Ok(output),
+        Ok(Err(error)) => Err(format!("process wait failed: {error}")),
+        Err(_) => {
+            #[cfg(unix)]
+            let _ = Command::new("kill").args(["-9", &pid.to_string()]).status();
+            Err(format!("Timed out after {}s waiting for pid {pid}", timeout.as_secs()))
+        }
+    }
+}
+
+fn run_codex_helper(
+    args: &[&std::ffi::OsStr],
+    stdin_data: Option<&str>,
+    timeout: Duration,
+) -> Result<Output, String> {
     let helper = bundled_sidecar_path("kira-codex-helper")
         .ok_or_else(|| "Codex helper binary not found".to_string())?;
     let mut command = Command::new(&helper);
@@ -2401,7 +2459,7 @@ fn run_codex_helper(args: &[&std::ffi::OsStr], stdin_data: Option<&str>) -> Resu
             stdin.write_all(data.as_bytes()).map_err(|e| format!("Codex helper stdin error: {e}"))?;
         }
     }
-    child.wait_with_output().map_err(|e| format!("Codex helper failed: {e}"))
+    wait_with_output_and_timeout(child, timeout)
 }
 
 fn codex_status_native() -> Result<CodexStatus, String> {
@@ -2410,7 +2468,11 @@ fn codex_status_native() -> Result<CodexStatus, String> {
     if codex_bin_path().is_none() {
         return Ok(CodexStatus::default());
     }
-    let output = run_codex_helper(&[std::ffi::OsStr::new("status")], None)?;
+    let output = run_codex_helper(
+        &[std::ffi::OsStr::new("status")],
+        None,
+        Duration::from_secs(CODEX_STATUS_TIMEOUT_SECS),
+    )?;
     if !output.status.success() {
         return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
     }
@@ -2574,7 +2636,11 @@ fn codex_cancel_login(state: tauri::State<'_, CodexLoginState>) -> Result<(), St
 
 #[tauri::command]
 async fn codex_logout() -> Result<(), String> {
-    let output = run_codex_helper(&[std::ffi::OsStr::new("logout")], None)?;
+    let output = run_codex_helper(
+        &[std::ffi::OsStr::new("logout")],
+        None,
+        Duration::from_secs(CODEX_STATUS_TIMEOUT_SECS),
+    )?;
     if output.status.success() { Ok(()) }
     else { Err(String::from_utf8_lossy(&output.stderr).trim().to_string()) }
 }
@@ -2592,10 +2658,40 @@ fn common_cli_search_dirs() -> Vec<PathBuf> {
         search_dirs.push(home.join(".npm-global/bin"));
         search_dirs.push(home.join(".volta/bin"));
         search_dirs.push(home.join(".local/bin"));
+        // nvm, bun, pnpm, asdf and fnm's own binary dir — a GUI app launched
+        // from Finder/Dock inherits a minimal PATH that skips all of these
+        // even when a terminal's shell PATH would find `claude`/`codex` fine
+        // (P1-5 in docs/research/2026-12-21-audit-ai.md).
+        search_dirs.extend(nvm_node_bin_dirs(&home));
+        search_dirs.push(home.join(".fnm"));
+        search_dirs.push(home.join(".bun/bin"));
+        search_dirs.push(home.join("Library/pnpm"));
+        search_dirs.push(home.join(".asdf/shims"));
+        // Claude Code's own pre-2.x installer location.
+        search_dirs.push(home.join(".claude/local"));
+    }
+    if let Some(npm_prefix) = std::env::var_os("npm_config_prefix") {
+        search_dirs.push(PathBuf::from(npm_prefix).join("bin"));
     }
     search_dirs.push(PathBuf::from("/opt/homebrew/bin"));
     search_dirs.push(PathBuf::from("/usr/local/bin"));
     search_dirs
+}
+
+// nvm installs each Node version into its own versioned directory
+// (`~/.nvm/versions/node/v20.11.0/bin`, ...) rather than one fixed "current"
+// location, so every installed version is searched rather than guessed.
+fn nvm_node_bin_dirs(home: &Path) -> Vec<PathBuf> {
+    let versions_dir = home.join(".nvm/versions/node");
+    let Ok(entries) = fs::read_dir(&versions_dir) else {
+        return Vec::new();
+    };
+    entries
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.is_dir())
+        .map(|path| path.join("bin"))
+        .collect()
 }
 
 fn find_bin_in_dirs(dirs: &[PathBuf], binary_name: &str) -> Option<PathBuf> {
@@ -2758,10 +2854,43 @@ fn generate_claude_code_text(provider: &AiProviderTestRequest, prompt: &str) -> 
     let bin = claude_code_bin_path()
         .ok_or_else(|| "Claude Code CLI not found. Install it, then run `claude auth login`.".to_string())?;
     let model = generation_model(provider, "claude-sonnet-4-6");
-    let output = Command::new(&bin)
-        .args(["-p", prompt, "--model", &model, "--output-format", "json"])
-        .output()
+    // Same restricted flags and scratch cwd as claude_code_supported_models:
+    // without them every generation booted the user's full hooks and MCP
+    // servers (slow, and board content/evidence flow into a prompt that
+    // those tools can then act on) and left a new entry in their own
+    // `claude --resume` history (P1-4 in docs/research/2026-12-21-audit-ai.md).
+    let mut child = Command::new(&bin)
+        .args([
+            "-p",
+            "--model",
+            &model,
+            "--output-format",
+            "json",
+            "--strict-mcp-config",
+            "--tools",
+            "",
+            "--no-session-persistence",
+            "--settings",
+            r#"{"disableAllHooks":true}"#,
+        ])
+        .current_dir(std::env::temp_dir())
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
         .map_err(|e| format!("Unable to run Claude Code CLI: {e}"))?;
+
+    // The prompt goes over stdin, not argv: argv is visible to any other
+    // process via `ps`, and is capped by ARG_MAX (roughly 1MB) for a large
+    // board — both fixed alongside the flags above.
+    {
+        use std::io::Write;
+        let mut stdin = child.stdin.take().ok_or("Claude Code CLI has no stdin")?;
+        stdin
+            .write_all(prompt.as_bytes())
+            .map_err(|e| format!("Unable to send the prompt to Claude Code CLI: {e}"))?;
+    }
+    let output = wait_with_output_and_timeout(child, Duration::from_secs(CLAUDE_CODE_GENERATION_TIMEOUT_SECS))?;
 
     // `claude -p --output-format json` writes a JSON result object to stdout even on failure
     // (verified against the real binary) — the error text lives in `result` alongside
@@ -3045,7 +3174,7 @@ fn test_ai_provider_native(
             }),
             Err(error) => Ok(AiProviderTestResult {
                 connected: false,
-                status: "unavailable".to_string(),
+                status: classify_provider_check_error(&error).to_string(),
                 message: error,
             }),
         },
@@ -3174,6 +3303,7 @@ fn generate_codex_text(provider: &AiProviderTestRequest, prompt: &str) -> Result
     let output = run_codex_helper(
         &[std::ffi::OsStr::new("generate"), payload_path.as_os_str()],
         None,
+        Duration::from_secs(CODEX_GENERATION_TIMEOUT_SECS),
     );
     let _ = fs::remove_file(&payload_path);
     let output = output?;
@@ -3856,6 +3986,42 @@ fn response_json(
             })
             .unwrap_or("request failed");
         Err(format!("{action} failed with HTTP {status}: {message}"))
+    }
+}
+
+// Classifies a provider-check failure from its message so the caller can
+// tell a wrong key (safe to delete from the Keychain) from a transient
+// failure — network blip, rate limit, an upstream 5xx — where the key
+// itself may still be fine. Before this, `connectAiProvider` on the
+// frontend deleted the key on *any* `connected: false`, so a flaky Wi-Fi
+// connection while pasting a correct key wiped it right back out (P2-8 in
+// docs/research/2026-12-21-audit-ai.md). This only classifies; the
+// frontend's own deletion logic in `connectAiProvider` (main.tsx, Worker's
+// file) is unchanged by this commit and should key its "delete or keep"
+// choice off this status — only `key_invalid` warrants deleting.
+fn classify_provider_check_error(message: &str) -> &'static str {
+    let lower = message.to_lowercase();
+    if lower.contains("did not accept this key") {
+        return "key_invalid";
+    }
+    let http_status = lower
+        .split("http ")
+        .nth(1)
+        .and_then(|rest| rest.split_whitespace().next())
+        .and_then(|code| code.parse::<u16>().ok());
+    match http_status {
+        Some(401) | Some(403) => "key_invalid",
+        Some(429) => "rate_limited",
+        Some(500..=599) => "server_error",
+        _ if lower.contains("timed out")
+            || lower.contains("timeout")
+            || lower.contains("error sending request")
+            || lower.contains("connection refused")
+            || lower.contains("dns error") =>
+        {
+            "unreachable"
+        }
+        _ => "unavailable",
     }
 }
 
@@ -6024,7 +6190,7 @@ fn start_mcp_server(
 /// leave nothing resident in memory, not just nothing listening (contract
 /// §6.1).
 #[tauri::command]
-fn stop_mcp_server(
+async fn stop_mcp_server(
     server_state: State<'_, McpServerState>,
     board_state: State<'_, McpBoardState>,
 ) -> Result<(), String> {
@@ -6036,8 +6202,25 @@ fn stop_mcp_server(
         let _ = handle.shutdown_tx.send(());
         // Joined (not just signalled) so a start_mcp_server called right
         // after this one never races the still-closing old listener for
-        // the port.
-        let _ = handle.join_handle.join();
+        // the port. stop_mcp_server used to be a plain (sync) command, so
+        // this join() ran on Tauri's main thread and froze the whole UI for
+        // however long a still-open SSE connection took to close (P2-11 in
+        // docs/research/2026-12-21-audit-ai.md). spawn_blocking moves the
+        // wait off the main thread; a bounded poll gives up after 5s so a
+        // stuck client can't hang this command forever — the server
+        // thread keeps running in the background regardless and still
+        // closes the port on its own once that connection does end.
+        tauri::async_runtime::spawn_blocking(move || {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !handle.join_handle.is_finished() && Instant::now() < deadline {
+                thread::sleep(Duration::from_millis(50));
+            }
+            if handle.join_handle.is_finished() {
+                let _ = handle.join_handle.join();
+            }
+        })
+        .await
+        .map_err(|error| format!("stop_mcp_server task failed: {error}"))?;
     }
     let mut board = board_state.0.lock().map_err(|error| error.to_string())?;
     board.clear();
@@ -6844,6 +7027,135 @@ mod tests {
         let id = timestamp_millis();
         let dir = std::env::temp_dir().join(format!("kira-codex-bin-test-empty-{id}"));
         assert_eq!(find_bin_in_dirs(&[dir], "codex"), None);
+    }
+
+    #[test]
+    fn nvm_node_bin_dirs_lists_every_installed_version() {
+        let id = timestamp_millis();
+        let home = std::env::temp_dir().join(format!("kira-nvm-home-test-{id}"));
+        let v20 = home.join(".nvm/versions/node/v20.11.0/bin");
+        let v18 = home.join(".nvm/versions/node/v18.0.0/bin");
+        fs::create_dir_all(&v20).expect("create v20 bin dir");
+        fs::create_dir_all(&v18).expect("create v18 bin dir");
+        // Not a directory — nvm_node_bin_dirs should skip it, not error out.
+        fs::write(home.join(".nvm/versions/node/.DS_Store"), b"").expect("write stray file");
+
+        let mut dirs = nvm_node_bin_dirs(&home);
+        dirs.sort();
+        let mut expected = vec![v18, v20];
+        expected.sort();
+        assert_eq!(dirs, expected);
+
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn nvm_node_bin_dirs_empty_when_nvm_was_never_installed() {
+        let id = timestamp_millis();
+        let home = std::env::temp_dir().join(format!("kira-nvm-home-test-missing-{id}"));
+        assert_eq!(nvm_node_bin_dirs(&home), Vec::<PathBuf>::new());
+    }
+
+    #[test]
+    fn wait_with_output_and_timeout_returns_output_when_the_process_exits_in_time() {
+        let child = Command::new("/bin/echo")
+            .arg("hello")
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .expect("spawn echo");
+        let output = wait_with_output_and_timeout(child, Duration::from_secs(5)).expect("output");
+        assert!(output.status.success());
+        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "hello");
+    }
+
+    #[test]
+    fn wait_with_output_and_timeout_kills_a_process_that_outlives_the_deadline() {
+        let child = Command::new("/bin/sleep")
+            .arg("30")
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .expect("spawn sleep");
+        let pid = child.id();
+        let started = std::time::Instant::now();
+        let result = wait_with_output_and_timeout(child, Duration::from_millis(200));
+        assert!(result.is_err());
+        assert!(started.elapsed() < Duration::from_secs(5), "should not wait out the full sleep");
+        // Give the SIGKILL a moment to land, then confirm the pid is gone —
+        // `kill -0` fails once the process no longer exists.
+        std::thread::sleep(Duration::from_millis(200));
+        let status = Command::new("kill")
+            .args(["-0", &pid.to_string()])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+        assert!(status.map(|s| !s.success()).unwrap_or(true), "pid {pid} should no longer exist");
+    }
+
+    #[test]
+    fn classify_provider_check_error_flags_401_and_403_as_key_invalid() {
+        assert_eq!(
+            classify_provider_check_error("Model list failed with HTTP 401 Unauthorized: invalid api key"),
+            "key_invalid"
+        );
+        assert_eq!(
+            classify_provider_check_error("Model list failed with HTTP 403 Forbidden: access denied"),
+            "key_invalid"
+        );
+        assert_eq!(
+            classify_provider_check_error(
+                "OpenRouter did not accept this key. Copy it again from openrouter.ai/keys, all of it."
+            ),
+            "key_invalid"
+        );
+    }
+
+    #[test]
+    fn classify_provider_check_error_flags_429_as_rate_limited() {
+        assert_eq!(
+            classify_provider_check_error("Model list failed with HTTP 429 Too Many Requests: slow down"),
+            "rate_limited"
+        );
+    }
+
+    #[test]
+    fn classify_provider_check_error_flags_5xx_as_server_error() {
+        assert_eq!(
+            classify_provider_check_error("Model list failed with HTTP 503 Service Unavailable: try later"),
+            "server_error"
+        );
+        assert_eq!(
+            classify_provider_check_error("Model list failed with HTTP 500 Internal Server Error: boom"),
+            "server_error"
+        );
+    }
+
+    #[test]
+    fn classify_provider_check_error_flags_network_failures_as_unreachable() {
+        assert_eq!(
+            classify_provider_check_error(
+                "Model list failed: error sending request for url (https://api.openai.com/v1/models)"
+            ),
+            "unreachable"
+        );
+        assert_eq!(
+            classify_provider_check_error("Model list failed: error sending request: operation timed out"),
+            "unreachable"
+        );
+        assert_eq!(
+            classify_provider_check_error("Model list failed: error sending request: dns error: failed to lookup"),
+            "unreachable"
+        );
+    }
+
+    #[test]
+    fn classify_provider_check_error_falls_back_to_unavailable_for_anything_else() {
+        assert_eq!(
+            classify_provider_check_error("Model list failed with HTTP 404 Not Found: no such route"),
+            "unavailable"
+        );
+        assert_eq!(classify_provider_check_error("Provider returned no models"), "unavailable");
     }
 
     // Shape of a real unpacked ("Load unpacked") extension entry in Chrome's
