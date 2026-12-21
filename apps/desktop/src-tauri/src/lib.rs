@@ -47,11 +47,47 @@ const CAPTURE_EVENT: &str = "kira:capture";
 // connected-service login state, pushed over the same loopback capture
 // server as /capture.
 const CONNECTION_EVENT: &str = "kira:connection";
+// docs/research/2026-12-21-audit-extension.md §2.4: the only existing signal
+// that the extension is alive was Pinterest's /connection, and only while a
+// pinterest.com tab was open. This fires on any valid /ping, /context,
+// /capture or /connection request from an extension origin, so Settings can
+// show a real "last seen" instead of inferring liveness from Pinterest.
+const EXTENSION_SEEN_EVENT: &str = "kira:extension-seen";
 const EAGLE_WEB_API_ADDR: &str = "127.0.0.1:41595";
 const AI_PROVIDER_KEYCHAIN_SERVICE: &str = "vxstudio.kira.ai-provider";
 
 #[derive(Clone, Default)]
 struct CaptureContextState(Arc<Mutex<String>>);
+
+// docs/research/2026-12-21-audit-extension.md §P3: `TcpListener::bind`
+// failing (port already held by something else) used to be swallowed
+// silently by `start_capture_server`. This makes that outcome observable.
+#[derive(Clone, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct CaptureServerStatus {
+    listening: bool,
+    error: Option<String>,
+}
+
+#[derive(Clone, Default)]
+struct CaptureServerState(Arc<Mutex<CaptureServerStatus>>);
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ExtensionSeenPayload {
+    at_ms: u64,
+    browser: String,
+}
+
+#[derive(Default)]
+struct ExtensionPresenceState(Arc<Mutex<Option<ExtensionSeenPayload>>>);
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ExtensionPresenceInfo {
+    last_seen_at_ms: Option<u64>,
+    browser: Option<String>,
+}
 
 #[derive(Default)]
 struct CodexLoginState {
@@ -466,7 +502,18 @@ struct ExtensionTargetStatus {
     // extensions with a warning banner; only meaningful when `installed`.
     #[serde(default)]
     disabled: bool,
+    // true when the matched Chrome entry's recorded `path` is not the
+    // currently expected install path (docs/research/2026-12-21-audit-
+    // extension.md §2.2) — the browser is still running an older copy of the
+    // extension and needs a manual Reload in chrome://extensions. Always
+    // false for Safari, which has no equivalent stale-copy state.
+    #[serde(default)]
+    stale_path: bool,
     available: bool,
+    // Stable machine-readable outcome for the frontend to translate; `detail`
+    // is kept alongside as an English debug string, not for display (§2.8:
+    // badge text used to be hardcoded English shown straight to the user).
+    status_code: String,
     detail: String,
     install_path: String,
 }
@@ -633,7 +680,7 @@ fn get_extension_install_status(app: AppHandle) -> Result<ExtensionInstallStatus
 #[tauri::command]
 fn open_extension_install_target(app: AppHandle, target_id: String) -> Result<(), String> {
     match target_id.as_str() {
-        "chrome" => open_system_target("chrome://extensions"),
+        "chrome" => open_chrome_extensions_page(),
         "safari" => open_system_target("x-apple.systempreferences:com.apple.Safari-Settings.extension"),
         "chrome_dist" => {
             let path = sync_chrome_extension_dist(&app).unwrap_or_else(|_| extension_dist_path(Some(&app)));
@@ -3827,70 +3874,112 @@ fn detect_extension_install_status(app: Option<&AppHandle>) -> ExtensionInstallS
     }
 }
 
-fn extension_disabled_in_preferences(contents: &str, path_string: &str) -> bool {
-    // Best-effort only: Chrome's extension `state` field (0 = disabled, 1 =
-    // enabled) has been part of the extension system since its earliest
-    // versions, so this is low-risk — but the exact JSON shape is still an
-    // internal Chrome implementation detail, not a stable public API. If
-    // parsing fails or nothing matches, this just returns false, identical
-    // to the behavior before this check existed.
-    let Ok(json) = serde_json::from_str::<serde_json::Value>(contents) else {
-        return false;
-    };
-    let Some(settings) = json
-        .get("extensions")
-        .and_then(|e| e.get("settings"))
-        .and_then(|s| s.as_object())
-    else {
-        return false;
-    };
+#[derive(Debug, PartialEq, Eq)]
+struct ChromeExtensionEntry {
+    path: String,
+    disabled: bool,
+}
+
+// docs/research/2026-12-21-audit-extension.md §2.1: measured on a real
+// profile, Chrome records an unpacked ("Load unpacked") extension's entry
+// under `extensions.settings` in `Secure Preferences`, not `Preferences` —
+// `Preferences` had 0 extension entries there while `Secure Preferences` had
+// the real one. Matches by `location == 4` (unpacked) plus a `path` ending
+// in `extension/dist` (the old, pre-1.2.0 bundled-app path) or `chrome-dist`
+// (the stable Application Support mirror, §2.2), so both an old and a
+// current install are recognized as "this is KIRA". The entry's own
+// `manifest`/`state` keys observed in earlier Chrome versions were not
+// present on the real entry this was checked against, so this no longer
+// relies on them. `disable_reasons` non-empty is Chrome's own signal for
+// "the browser turned this off", independent of the path match.
+fn find_chrome_extension_entry(contents: &str) -> Option<ChromeExtensionEntry> {
+    let json: serde_json::Value = serde_json::from_str(contents).ok()?;
+    let settings = json
+        .get("extensions")?
+        .get("settings")?
+        .as_object()?;
     for entry in settings.values() {
-        let matches_path = entry.get("path").and_then(|p| p.as_str()) == Some(path_string);
-        let matches_name = entry
-            .get("manifest")
-            .and_then(|m| m.get("name"))
-            .and_then(|n| n.as_str())
-            .is_some_and(|name| name.contains("KIRA"));
-        if matches_path || matches_name {
-            return entry.get("state").and_then(|s| s.as_i64()) == Some(0);
+        let is_unpacked = entry.get("location").and_then(serde_json::Value::as_i64) == Some(4);
+        if !is_unpacked {
+            continue;
+        }
+        let Some(path) = entry.get("path").and_then(serde_json::Value::as_str) else {
+            continue;
+        };
+        if !(path.ends_with("extension/dist") || path.ends_with("chrome-dist")) {
+            continue;
+        }
+        let disabled = entry
+            .get("disable_reasons")
+            .and_then(serde_json::Value::as_array)
+            .is_some_and(|reasons| !reasons.is_empty());
+        return Some(ChromeExtensionEntry { path: path.to_string(), disabled });
+    }
+    None
+}
+
+fn read_chrome_extension_entry_for_profile(profile_dir: &Path) -> Option<ChromeExtensionEntry> {
+    if let Ok(contents) = fs::read_to_string(profile_dir.join("Secure Preferences")) {
+        if let Some(entry) = find_chrome_extension_entry(&contents) {
+            return Some(entry);
         }
     }
-    false
+    // Fallback only: observed empty for this extension on the profile this
+    // was checked against (§2.1), kept in case another Chromium build or
+    // version writes unpacked entries here instead.
+    if let Ok(contents) = fs::read_to_string(profile_dir.join("Preferences")) {
+        if let Some(entry) = find_chrome_extension_entry(&contents) {
+            return Some(entry);
+        }
+    }
+    None
 }
 
 fn detect_chrome_extension_status(app: Option<&AppHandle>) -> ExtensionTargetStatus {
     let install_path = extension_dist_path(app);
     let path_string = install_path.to_string_lossy().to_string();
-    let mut checked_profiles = 0;
+    let profile_dirs = chrome_profile_dirs();
+    let checked_profiles = profile_dirs.len();
     let mut matched_profile = None;
     let mut disabled = false;
-    for preferences_path in chrome_preferences_paths() {
-        checked_profiles += 1;
-        if let Ok(contents) = fs::read_to_string(&preferences_path) {
-            if contents.contains(&path_string)
-                || contents.contains("KIRA Capture")
-                || contents.contains("kiraCapture")
-            {
-                matched_profile = preferences_path.parent().map(|path| path.to_string_lossy().to_string());
-                disabled = extension_disabled_in_preferences(&contents, &path_string);
-                break;
-            }
+    let mut stale_path = false;
+    for profile_dir in &profile_dirs {
+        if let Some(entry) = read_chrome_extension_entry_for_profile(profile_dir) {
+            matched_profile = Some(profile_dir.to_string_lossy().to_string());
+            disabled = entry.disabled;
+            stale_path = entry.path != path_string;
+            break;
         }
     }
     let available = install_path.join("manifest.json").exists();
-    let detail = if disabled {
-        "Installed but disabled by Chrome — click Load unpacked again".to_string()
+    let (status_code, detail) = if disabled {
+        (
+            "disabled_by_chrome",
+            "Installed but disabled by Chrome. Click Load unpacked again.".to_string(),
+        )
+    } else if stale_path {
+        (
+            "stale_path",
+            match &matched_profile {
+                Some(profile) => format!(
+                    "Loaded from an older install path in {profile}. Reload the extension in chrome://extensions."
+                ),
+                None => "Loaded from an older install path. Reload the extension in chrome://extensions.".to_string(),
+            },
+        )
     } else if let Some(profile) = &matched_profile {
-        format!("Detected in {profile}")
+        ("enabled", format!("Detected in {profile}"))
     } else if checked_profiles > 0 {
-        format!("Not detected across {checked_profiles} Chromium profile(s)")
+        ("not_detected", format!("Not detected across {checked_profiles} Chromium profile(s)"))
     } else {
-        "No Chromium profile preferences found".to_string()
+        ("no_profiles_found", "No Chromium profile preferences found".to_string())
     };
     ExtensionTargetStatus {
         installed: matched_profile.is_some(),
         disabled,
+        stale_path,
         available,
+        status_code: status_code.to_string(),
         detail,
         install_path: path_string,
     }
@@ -3902,41 +3991,43 @@ fn detect_safari_extension_status(app: Option<&AppHandle>) -> ExtensionTargetSta
     let output = Command::new("pluginkit")
         .args(["-m", "-p", "com.apple.Safari.web-extension"])
         .output();
-    let (installed, detail) = match output {
+    let (installed, status_code, detail) = match output {
         Ok(output) if output.status.success() => {
             let stdout = String::from_utf8_lossy(&output.stdout);
             let matched = stdout.contains("vxstudio.kira.safari")
                 || stdout.contains("studio.kira.desktop.safari")
                 || stdout.contains("app.kira.safari.Extension")
                 || stdout.contains("KIRA Safari Extension");
-            let detail = if matched {
-                "Detected by pluginkit".to_string()
+            if matched {
+                (true, "registered", "Registered with pluginkit.".to_string())
             } else {
-                "Not detected by pluginkit".to_string()
-            };
-            (matched, detail)
+                (false, "not_registered", "Not registered with pluginkit.".to_string())
+            }
         }
         Ok(output) => (
             false,
+            "pluginkit_failed",
             format!("pluginkit failed: {}", String::from_utf8_lossy(&output.stderr).trim()),
         ),
-        Err(error) => (false, format!("pluginkit unavailable: {error}")),
+        Err(error) => (false, "pluginkit_unavailable", format!("pluginkit unavailable: {error}")),
     };
     ExtensionTargetStatus {
         installed,
         // pluginkit reports registered/not, not enabled/disabled — Safari
         // has no equivalent "auto-disabled" state for this to distinguish.
         disabled: false,
+        stale_path: false,
         available,
+        status_code: status_code.to_string(),
         detail,
         install_path: install_path.to_string_lossy().to_string(),
     }
 }
 
-fn chrome_preferences_paths() -> Vec<PathBuf> {
-    let mut paths = Vec::new();
+fn chrome_profile_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
     let Some(home) = home_dir() else {
-        return paths;
+        return dirs;
     };
     for browser_dir in [
         "Google/Chrome",
@@ -3951,14 +4042,14 @@ fn chrome_preferences_paths() -> Vec<PathBuf> {
             .join(browser_dir);
         if let Ok(entries) = fs::read_dir(user_data_dir) {
             for entry in entries.flatten() {
-                let preferences = entry.path().join("Preferences");
-                if preferences.exists() {
-                    paths.push(preferences);
+                let path = entry.path();
+                if path.join("Secure Preferences").exists() || path.join("Preferences").exists() {
+                    dirs.push(path);
                 }
             }
         }
     }
-    paths
+    dirs
 }
 
 fn extension_bundled_dist_path(app: Option<&AppHandle>) -> PathBuf {
@@ -4250,6 +4341,28 @@ fn open_system_target(target: &str) -> Result<(), String> {
         Ok(())
     } else {
         Err(format!("Open failed with status {status}"))
+    }
+}
+
+// docs/research/2026-12-21-audit-extension.md §2.3: plain `open
+// chrome://extensions` almost certainly fails silently — macOS's
+// LaunchServices has no app registered for the bare `chrome:` scheme (only
+// `google-chrome:`), and Chrome resolves `chrome://` URLs internally rather
+// than registering the scheme with the OS. `open -b <bundle id> <url>`
+// targets Chrome directly and hands it the URL as an argument, bypassing
+// scheme resolution entirely — this is the standard macOS idiom for "open
+// this URL in that specific app". Not run live here (that would raise
+// Chrome in front of whoever is at the keyboard); unverified beyond that
+// reasoning, flagged to Orchestrator for a real-device check.
+fn open_chrome_extensions_page() -> Result<(), String> {
+    let status = Command::new("open")
+        .args(["-b", "com.google.Chrome", "chrome://extensions"])
+        .status()
+        .map_err(|error| format!("Could not launch Google Chrome: {error}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err("Could not open chrome://extensions. Make sure Google Chrome is installed.".to_string())
     }
 }
 
@@ -4791,9 +4904,34 @@ fn read_thumb_for_frontend(
     Ok(format!("data:image/png;base64,{}", BASE64.encode(bytes)))
 }
 
-fn start_capture_server(app: AppHandle) {
+// Split out from `start_capture_server` so the bind outcome can be unit
+// tested directly (against a deliberately occupied port) without needing an
+// `AppHandle` or a real listener loop. docs/research/2026-12-21-audit-
+// extension.md §P3: a bind failure here used to be swallowed (`let Ok(..)
+// else { return; }`), so a port already held by something else left the
+// server silently not listening with no way for Settings to find out.
+fn bind_capture_listener_at(status_state: &CaptureServerState, addr: &str) -> Option<TcpListener> {
+    match TcpListener::bind(addr) {
+        Ok(listener) => {
+            if let Ok(mut status) = status_state.0.lock() {
+                status.listening = true;
+                status.error = None;
+            }
+            Some(listener)
+        }
+        Err(error) => {
+            if let Ok(mut status) = status_state.0.lock() {
+                status.listening = false;
+                status.error = Some(format!("Could not listen on {addr}: {error}"));
+            }
+            None
+        }
+    }
+}
+
+fn start_capture_server(app: AppHandle, status_state: CaptureServerState) {
     thread::spawn(move || {
-        let Ok(listener) = TcpListener::bind(CAPTURE_SERVER_ADDR) else {
+        let Some(listener) = bind_capture_listener_at(&status_state, CAPTURE_SERVER_ADDR) else {
             return;
         };
 
@@ -4804,6 +4942,57 @@ fn start_capture_server(app: AppHandle) {
             });
         }
     });
+}
+
+#[tauri::command]
+fn get_capture_server_status(state: State<'_, CaptureServerState>) -> Result<CaptureServerStatus, String> {
+    state.0.lock().map(|status| status.clone()).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn get_extension_presence(state: State<'_, ExtensionPresenceState>) -> Result<ExtensionPresenceInfo, String> {
+    let guard = state.0.lock().map_err(|error| error.to_string())?;
+    Ok(match guard.as_ref() {
+        Some(seen) => ExtensionPresenceInfo {
+            last_seen_at_ms: Some(seen.at_ms),
+            browser: Some(seen.browser.clone()),
+        },
+        None => ExtensionPresenceInfo { last_seen_at_ms: None, browser: None },
+    })
+}
+
+// `/ping`, `/context`, `/capture` and `/connection` are the only requests
+// that prove the extension itself is alive and talking to KIRA (as opposed
+// to, say, a stray curl) — matches `origin_is_allowed`'s extension-origin
+// check, but narrower: a request with no Origin header passes that check
+// (curl, same-process tooling) yet tells us nothing about which browser, so
+// it does not count as a sighting here.
+fn extension_browser_from_origin(origin: Option<&str>) -> Option<&'static str> {
+    let origin = origin?;
+    if origin.starts_with("chrome-extension://") {
+        Some("chrome")
+    } else if origin.starts_with("safari-web-extension://") {
+        Some("safari")
+    } else {
+        None
+    }
+}
+
+fn record_extension_seen(app: &AppHandle, browser: &str) {
+    let payload = ExtensionSeenPayload { at_ms: timestamp_millis() as u64, browser: browser.to_string() };
+    if let Ok(mut guard) = app.state::<ExtensionPresenceState>().0.lock() {
+        *guard = Some(payload.clone());
+    }
+    if let Ok(json) = serde_json::to_string(&payload) {
+        let _ = app.emit(EXTENSION_SEEN_EVENT, json);
+    }
+}
+
+fn ping_response_body() -> String {
+    format!(
+        "{{\"ok\":true,\"app\":\"kira\",\"version\":{}}}",
+        json_quote(env!("CARGO_PKG_VERSION"))
+    )
 }
 
 // A capture payload is small (URL, title, a few tags) — this just has to be
@@ -4843,9 +5032,23 @@ fn handle_capture_stream(mut stream: TcpStream, app: &AppHandle) -> Result<(), S
     // None here means no Origin header was sent at all, so there is nothing
     // to reflect and the header is simply omitted.
     let allow_origin = origin;
+    let parsed = parse_capture_http_request(&request);
 
-    let response = match parse_capture_http_request(&request) {
+    if let Some(browser) = extension_browser_from_origin(origin) {
+        if matches!(
+            parsed,
+            CaptureHttpRequest::Ping
+                | CaptureHttpRequest::Context
+                | CaptureHttpRequest::Post(_)
+                | CaptureHttpRequest::ConnectionPost(_)
+        ) {
+            record_extension_seen(app, browser);
+        }
+    }
+
+    let response = match parsed {
         CaptureHttpRequest::Options => http_response(204, "No Content", allow_origin, ""),
+        CaptureHttpRequest::Ping => http_response(200, "OK", allow_origin, &ping_response_body()),
         CaptureHttpRequest::Context => {
             let state = app.state::<CaptureContextState>();
             let context = state
@@ -4961,6 +5164,7 @@ fn origin_is_allowed(origin: Option<&str>) -> bool {
 
 enum CaptureHttpRequest {
     Options,
+    Ping,
     Context,
     Post(String),
     ConnectionPost(String),
@@ -4975,8 +5179,12 @@ fn parse_capture_http_request(request: &str) -> CaptureHttpRequest {
     if headers.starts_with("OPTIONS /capture ")
         || headers.starts_with("OPTIONS /context ")
         || headers.starts_with("OPTIONS /connection ")
+        || headers.starts_with("OPTIONS /ping ")
     {
         return CaptureHttpRequest::Options;
+    }
+    if headers.starts_with("GET /ping ") {
+        return CaptureHttpRequest::Ping;
     }
     if headers.starts_with("GET /context ") {
         return CaptureHttpRequest::Context;
@@ -5865,6 +6073,8 @@ fn build_mcp_client_config(server_state: State<'_, McpServerState>, target: Stri
 pub fn run() {
     tauri::Builder::default()
         .manage(CaptureContextState::default())
+        .manage(CaptureServerState::default())
+        .manage(ExtensionPresenceState::default())
         .manage(McpServerState::default())
         .manage(McpBoardState::default())
         .manage(CodexLoginState::default())
@@ -5879,7 +6089,8 @@ pub fn run() {
             // setup runs on the main thread, which AppKit's event monitor wants.
             #[cfg(target_os = "macos")]
             install_space_repeat_filter();
-            start_capture_server(app.handle().clone());
+            let capture_status = app.state::<CaptureServerState>().inner().clone();
+            start_capture_server(app.handle().clone(), capture_status);
             #[cfg(target_os = "macos")]
             if let Err(error) = register_safari_extension() {
                 eprintln!("KIRA Safari extension registration skipped: {error}");
@@ -5918,6 +6129,8 @@ pub fn run() {
             export_slideshow_html,
             export_slideshow_pptx,
             update_capture_context,
+            get_capture_server_status,
+            get_extension_presence,
             fetch_capture_image,
             codex_login,
             codex_cancel_login,
@@ -6633,33 +6846,120 @@ mod tests {
         assert_eq!(find_bin_in_dirs(&[dir], "codex"), None);
     }
 
-    // Shape of Chrome's `Preferences` JSON for a matched unpacked extension —
-    // `extensions.settings.<id>` with `state: 0/1` (disabled/enabled). Field
-    // name only, not exhaustive of every key Chrome actually writes there.
-    #[test]
-    fn extension_disabled_in_preferences_detects_state_zero_by_path() {
-        let json = r#"{"extensions":{"settings":{"abcdefghijklmnop":{"path":"/Users/x/Library/Application Support/KIRA/extension/chrome-dist","state":0,"manifest":{"name":"KIRA"}}}}}"#;
-        assert!(extension_disabled_in_preferences(
-            json,
-            "/Users/x/Library/Application Support/KIRA/extension/chrome-dist"
-        ));
+    // Shape of a real unpacked ("Load unpacked") extension entry in Chrome's
+    // `Secure Preferences`, `extensions.settings.<32-char-id>`, as measured
+    // against a real profile (docs/research/2026-12-21-audit-extension.md
+    // §2.1): `location: 4`, `path`, `disable_reasons`, `commands` — no
+    // `state` or `manifest` key, unlike the shape this code used to assume.
+    // Token/profile-identifying values are not real, only the field shapes.
+    fn fixture_chrome_entry_json(path: &str, disable_reasons: &str) -> String {
+        format!(
+            r#"{{"extensions":{{"settings":{{"abcdefghijklmnopabcdefghijklmnop":{{"location":4,"path":"{path}","disable_reasons":[{disable_reasons}],"commands":{{}}}}}}}}}}"#
+        )
     }
 
     #[test]
-    fn extension_disabled_in_preferences_false_when_enabled() {
-        let json = r#"{"extensions":{"settings":{"abcdefghijklmnop":{"path":"/some/dist","state":1,"manifest":{"name":"KIRA"}}}}}"#;
-        assert!(!extension_disabled_in_preferences(json, "/some/dist"));
+    fn find_chrome_extension_entry_matches_the_old_bundled_app_path() {
+        let json = fixture_chrome_entry_json("/Applications/KIRA.app/Contents/Resources/extension/dist", "");
+        let entry = find_chrome_extension_entry(&json).expect("entry should match");
+        assert_eq!(entry.path, "/Applications/KIRA.app/Contents/Resources/extension/dist");
+        assert!(!entry.disabled);
     }
 
     #[test]
-    fn extension_disabled_in_preferences_false_when_no_match() {
-        let json = r#"{"extensions":{"settings":{"other":{"path":"/unrelated","state":0}}}}"#;
-        assert!(!extension_disabled_in_preferences(json, "/some/dist"));
+    fn find_chrome_extension_entry_matches_the_stable_chrome_dist_mirror() {
+        let json = fixture_chrome_entry_json(
+            "/Users/x/Library/Application Support/vxstudio.kira/extension/chrome-dist",
+            "",
+        );
+        let entry = find_chrome_extension_entry(&json).expect("entry should match");
+        assert_eq!(entry.path, "/Users/x/Library/Application Support/vxstudio.kira/extension/chrome-dist");
     }
 
     #[test]
-    fn extension_disabled_in_preferences_false_on_malformed_json() {
-        assert!(!extension_disabled_in_preferences("not json", "/some/dist"));
+    fn find_chrome_extension_entry_reports_disabled_when_disable_reasons_is_non_empty() {
+        let json = fixture_chrome_entry_json("/some/chrome-dist", "1");
+        let entry = find_chrome_extension_entry(&json).expect("entry should match");
+        assert!(entry.disabled);
+    }
+
+    #[test]
+    fn find_chrome_extension_entry_not_disabled_when_disable_reasons_is_empty() {
+        let json = fixture_chrome_entry_json("/some/chrome-dist", "");
+        let entry = find_chrome_extension_entry(&json).expect("entry should match");
+        assert!(!entry.disabled);
+    }
+
+    #[test]
+    fn find_chrome_extension_entry_ignores_non_unpacked_locations() {
+        let json = r#"{"extensions":{"settings":{"id":{"location":1,"path":"/some/chrome-dist","disable_reasons":[]}}}}"#;
+        assert!(find_chrome_extension_entry(json).is_none());
+    }
+
+    #[test]
+    fn find_chrome_extension_entry_ignores_paths_with_an_unrecognized_suffix() {
+        let json = r#"{"extensions":{"settings":{"id":{"location":4,"path":"/some/unrelated-extension","disable_reasons":[]}}}}"#;
+        assert!(find_chrome_extension_entry(json).is_none());
+    }
+
+    #[test]
+    fn find_chrome_extension_entry_none_on_malformed_json() {
+        assert!(find_chrome_extension_entry("not json").is_none());
+    }
+
+    #[test]
+    fn find_chrome_extension_entry_none_when_settings_is_empty() {
+        let json = r#"{"extensions":{"settings":{}}}"#;
+        assert!(find_chrome_extension_entry(json).is_none());
+    }
+
+    #[test]
+    fn read_chrome_extension_entry_for_profile_prefers_secure_preferences_over_preferences() {
+        let id = timestamp_millis();
+        let dir = std::env::temp_dir().join(format!("kira-chrome-profile-test-{id}"));
+        fs::create_dir_all(&dir).expect("create profile dir");
+        fs::write(
+            dir.join("Secure Preferences"),
+            fixture_chrome_entry_json("/secure/chrome-dist", ""),
+        )
+        .expect("write Secure Preferences");
+        fs::write(
+            dir.join("Preferences"),
+            fixture_chrome_entry_json("/plain/chrome-dist", ""),
+        )
+        .expect("write Preferences");
+
+        let entry = read_chrome_extension_entry_for_profile(&dir).expect("entry should be found");
+        assert_eq!(entry.path, "/secure/chrome-dist");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn read_chrome_extension_entry_for_profile_falls_back_to_preferences() {
+        let id = timestamp_millis();
+        let dir = std::env::temp_dir().join(format!("kira-chrome-profile-fallback-test-{id}"));
+        fs::create_dir_all(&dir).expect("create profile dir");
+        fs::write(dir.join("Secure Preferences"), "{}").expect("write empty Secure Preferences");
+        fs::write(
+            dir.join("Preferences"),
+            fixture_chrome_entry_json("/fallback/chrome-dist", ""),
+        )
+        .expect("write Preferences");
+
+        let entry = read_chrome_extension_entry_for_profile(&dir).expect("entry should be found");
+        assert_eq!(entry.path, "/fallback/chrome-dist");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn read_chrome_extension_entry_for_profile_none_when_neither_file_matches() {
+        let id = timestamp_millis();
+        let dir = std::env::temp_dir().join(format!("kira-chrome-profile-none-test-{id}"));
+        fs::create_dir_all(&dir).expect("create profile dir");
+        fs::write(dir.join("Secure Preferences"), "{}").expect("write empty Secure Preferences");
+
+        assert!(read_chrome_extension_entry_for_profile(&dir).is_none());
+        let _ = fs::remove_dir_all(dir);
     }
 
     // The sign-in command interpolates a resolved binary path into an AppleScript string that
@@ -6968,6 +7268,70 @@ mod tests {
         assert!(origin_is_allowed(Some("safari-web-extension://abc-def")));
         assert!(!origin_is_allowed(Some("https://evil.example")));
         assert!(!origin_is_allowed(Some("null")));
+    }
+
+    #[test]
+    fn extension_browser_from_origin_maps_known_prefixes() {
+        assert_eq!(
+            extension_browser_from_origin(Some("chrome-extension://abcdefghijklmnopabcdefghijklmnop")),
+            Some("chrome")
+        );
+        assert_eq!(
+            extension_browser_from_origin(Some("safari-web-extension://abc-def")),
+            Some("safari")
+        );
+    }
+
+    #[test]
+    fn extension_browser_from_origin_none_for_no_origin_or_unknown_origin() {
+        assert_eq!(extension_browser_from_origin(None), None);
+        assert_eq!(extension_browser_from_origin(Some("https://evil.example")), None);
+        assert_eq!(extension_browser_from_origin(Some("null")), None);
+    }
+
+    #[test]
+    fn ping_response_body_reports_ok_app_and_version() {
+        let body = ping_response_body();
+        let value: serde_json::Value = serde_json::from_str(&body).expect("valid JSON");
+        assert_eq!(value["ok"], true);
+        assert_eq!(value["app"], "kira");
+        assert_eq!(value["version"], env!("CARGO_PKG_VERSION"));
+    }
+
+    #[test]
+    fn parse_capture_http_request_recognizes_ping_and_its_preflight() {
+        assert!(matches!(
+            parse_capture_http_request("GET /ping HTTP/1.1\r\nHost: x\r\n\r\n"),
+            CaptureHttpRequest::Ping
+        ));
+        assert!(matches!(
+            parse_capture_http_request("OPTIONS /ping HTTP/1.1\r\nHost: x\r\n\r\n"),
+            CaptureHttpRequest::Options
+        ));
+    }
+
+    #[test]
+    fn capture_listener_bind_reports_listening_on_success() {
+        let status_state = CaptureServerState::default();
+        let listener =
+            bind_capture_listener_at(&status_state, "127.0.0.1:0").expect("expected successful bind");
+        let status = status_state.0.lock().expect("lock status").clone();
+        assert!(status.listening);
+        assert!(status.error.is_none());
+        drop(listener);
+    }
+
+    #[test]
+    fn capture_listener_bind_reports_an_error_when_the_port_is_taken() {
+        let status_state = CaptureServerState::default();
+        let blocker = TcpListener::bind("127.0.0.1:0").expect("bind blocker");
+        let addr = blocker.local_addr().expect("local addr").to_string();
+
+        let result = bind_capture_listener_at(&status_state, &addr);
+        assert!(result.is_none());
+        let status = status_state.0.lock().expect("lock status").clone();
+        assert!(!status.listening);
+        assert!(status.error.as_ref().expect("error message").contains(&addr));
     }
 
     #[test]
